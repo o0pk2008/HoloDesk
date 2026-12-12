@@ -8,6 +8,12 @@ using Forms = System.Windows.Forms;
 namespace HoloDesk;
 static class Program
 {
+    internal static LaunchMode? OnLaunch(Preferences? saved,string[] args)
+    {
+        if (args.Contains("--settings")) return null;
+        if (args.Contains("--lab")) return LaunchMode.Lab;
+        return saved?.Launch;
+    }
     [STAThread]
     public static int Main(string[] args)
     {
@@ -52,8 +58,12 @@ static class Program
                     {
                         var folder = Path.GetFullPath(args.Last());
                         Directory.CreateDirectory(folder);
+                        HandOverlay.PreviewGrab(folder,args.Contains("--grab-frames"));
                         var guide = new Welcome(scene, sensor, Path.Combine(folder, "test-options.json"), p => scene.Options = p) { Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
                         guide.Show(); await guide.Verify(folder);
+                        new Practice(sensor, true).Verify(folder);
+                        scene.Options = new Preferences();
+                        sensor.ApplyDistances();
                         new Practice(sensor, true).Verify(folder);
                         scene.VerifyGallery(folder);
                     }
@@ -73,17 +83,21 @@ static class Program
         menu.Items.Add("展开窗口    Ctrl + Alt + W", null, (_, _) => scene.Toggle(true));
         menu.Items.Add(new Forms.ToolStripSeparator());
 
-        async void StartSensor(bool control)
+        async void StartSensor(bool control,bool automatic=false)
         {
             try { await sensor.Start(control); }
-            catch (Exception e) { MessageBox.Show(e.Message, "HoloDesk · 无法启动手势实验室"); }
+            catch (Exception e)
+            {
+                if (automatic) scene.Notice?.Invoke($"手势未开启：{e.Message} 可从托盘重试。");
+                else MessageBox.Show(e.Message,control ? "HoloDesk · 无法开启手势鼠标" : "HoloDesk · 无法启动手势实验室");
+            }
         }
         Practice? practice = null;
-        void Teach()
+        void Teach(bool autoCamera=false)
         {
             if (practice != null) { practice.Activate(); return; }
             sensor.Stop();
-            practice = new Practice(sensor);
+            practice = new Practice(sensor,autoCamera:autoCamera);
             practice.Closed += (_, _) => practice = null;
             practice.Show(); practice.Activate();
         }
@@ -98,7 +112,7 @@ static class Program
                 scene.Options = saved = p;
                 completed = true;
             });
-            guide.Closed += (_, _) => { guide = null; if (first && completed) Teach(); };
+            guide.Closed += (_, _) => { guide = null; if (first && completed) Teach(scene.Options.Launch==LaunchMode.Control); };
             guide.Show(); guide.Activate();
         }
         menu.Items.Add("使用指南与设置", null, (_, _) => Settings());
@@ -119,8 +133,13 @@ static class Program
         scene.Closed += (_, _) => app.Shutdown();
         app.Startup += (_, _) =>
         {
-            if (args.Contains("--lab") || scene.Options.OpenLab) StartSensor(false);
-            if (saved == null || args.Contains("--settings")) Settings();
+            switch (OnLaunch(saved,args))
+            {
+                case null: Settings(); break;
+                case LaunchMode.Control: StartSensor(true,automatic:true); break;
+                case LaunchMode.Lab: StartSensor(false); break;
+                case LaunchMode.Tray: break;
+            }
             if (!scene.Hotkeys) scene.Notice("部分快捷键已占用，请使用托盘菜单");
         };
         return app.Run();

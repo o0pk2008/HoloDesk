@@ -52,7 +52,7 @@
      <Button x:Name="Prefs" Click="Step" Tag="2" Margin="0,4" Content="03     设置操作习惯"/>
      <Button x:Name="HandsTab" Click="Step" Tag="3" Margin="0,4" Content="04     手势与语音"/>
     </StackPanel>
-    <TextBlock Text="WINDOWS    /    v0.10" FontSize="11" FontFamily="Segoe UI" VerticalAlignment="Bottom" Foreground="#8FA4C9" Margin="30,0,0,22"/>
+    <TextBlock Text="WINDOWS    /    v0.17" FontSize="11" FontFamily="Segoe UI" VerticalAlignment="Bottom" Foreground="#8FA4C9" Margin="30,0,0,22"/>
    </Grid>
   </Border>
   <Grid Grid.Column="1" Margin="35,0,35,0">
@@ -60,13 +60,13 @@
    <TextBlock x:Name="Heading" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="0,0,0,9" MouseLeftButtonDown="MoveWindow"/>
    <Button Click="Dismiss" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,17,-17,0" Background="Transparent" Padding="10,4" FontSize="22" ToolTip="关闭，不保存更改" Content="×"/>
    <StackPanel Grid.Row="1" x:Name="Intro">
-    <TextBlock Style="{StaticResource hint}" Text="从托盘开启手势鼠标。青点是食指，金点是拇指。食指移动指针，握拳停住。" Margin="0,2,0,16"/>
+    <TextBlock Style="{StaticResource hint}" Text="完成设置后，默认每次运行自动开启摄像头和手势鼠标。可在第 3 步修改。" Margin="0,2,0,16"/>
     <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + 空格"/><TextBlock Text="桌面文件搜索"/></DockPanel></Border>
     <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + W"/><TextBlock Text="展开当前窗口"/></DockPanel></Border>
     <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + P   /   G"/><TextBlock Text="暂停或恢复  /  停止"/></DockPanel></Border>
     <TextBlock Text="连接摄像头之后" FontWeight="SemiBold" Margin="0,23,0,7"/>
     <TextBlock Style="{StaticResource hint}" Text="拇指和食指短捏一次是左键，连续两次是双击。原地捏住，等金环填满后松开是右键。捏住移动可拖拽，松开放下。"/>
-    <TextBlock Style="{StaticResource hint}" Margin="0,15,0,0" Text="食指和中指并拢，上下移动滚动页面。暂停时摄像头仍开启，按 Ctrl + Alt + G 可停止采集。"/>
+    <TextBlock Style="{StaticResource hint}" Margin="0,15,0,0" Text="五指张开再握拳，上下拉动页面，松手即停。暂停时摄像头仍开启，按 Ctrl + Alt + G 停止采集。"/>
    </StackPanel>
    <StackPanel Grid.Row="1" x:Name="SystemPage">
     <TextBlock Style="{StaticResource hint}" Text="仅查询设备信息，不会启动摄像头或采集画面。"/>
@@ -82,7 +82,7 @@
     </StackPanel>
    </StackPanel>
    <StackPanel Grid.Row="1" x:Name="Options">
-    <TextBlock Style="{StaticResource hint}" Text="距离按手掌大小计算。捏合值越小，两指要靠得越近。" Margin="0,0,0,9"/>
+    <CheckBox x:Name="RelativeMode" Content="相对移动（触控板模式）" Margin="0,0,0,7"/>
     <UniformGrid Columns="2" Margin="0,0,0,9">
      <StackPanel Margin="0,0,12,0">
       <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=PinchLimit,Path=Value,StringFormat={}{0:0}%}"/><TextBlock Text="捏合距离"/></DockPanel>
@@ -103,26 +103,41 @@
       <Slider x:Name="RightDelay" Minimum="450" Maximum="1200" TickFrequency="50" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
      </StackPanel>
     </UniformGrid>
-    <DockPanel>
-     <TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=MarginSlider,Path=Value,StringFormat={}{0:0}%}"/>
-     <TextBlock Text="镜头左右留白" DockPanel.Dock="Left"/>
-     <Slider x:Name="MarginSlider" Minimum="12" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Margin="14,0,14,0"/>
-    </DockPanel>
-    <TextBlock Style="{StaticResource hint}" Text="越大越容易够到屏幕边缘。打开手势实验室可查看青色操作框。" Margin="0,5,0,10"/>
-    <CheckBox x:Name="WindowsFirst" Content="双击托盘图标时优先展开窗口"/>
-    <CheckBox x:Name="AutoSensor" Content="启动时打开手势实验室（仅测试）"/>
-    <DockPanel Margin="0,0,0,10"><ComboBox x:Name="DisplayMode" DockPanel.Dock="Right" Foreground="#101827" Width="148" Padding="6"><ComboBoxItem Content="食指和拇指圆点"/><ComboBoxItem Content="右下角小窗"/><ComboBoxItem Content="仅显示指针"/></ComboBox><TextBlock Text="鼠标跟踪提示"/></DockPanel>
+    <UniformGrid Columns="2">
+     <StackPanel Margin="0,0,12,0">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=PrecisionSlider,Path=Value,StringFormat={}{0:0}%}"/><TextBlock Text="慢移灵敏度"/></DockPanel>
+      <Slider x:Name="PrecisionSlider" Minimum="15" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
+     </StackPanel>
+     <StackPanel Margin="12,0,0,0">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=MarginSlider,Path=Value,StringFormat={}{0:0}%}"/><TextBlock Text="镜头左右留白"/></DockPanel>
+      <Slider x:Name="MarginSlider" Minimum="12" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
+     </StackPanel>
+    </UniformGrid>
+    <TextBlock Style="{StaticResource hint}" x:Name="ModeHint" Margin="0,4,0,6"/>
+    <UniformGrid Columns="2"><CheckBox x:Name="WindowsFirst" Margin="0,0,12,13" Content="双击托盘优先看窗口"/>
+    <DockPanel Margin="10,0,0,10">
+      <ComboBox x:Name="StartupMode" DockPanel.Dock="Right" Width="162" Padding="4" Foreground="#101827">
+       <ComboBoxItem Content="自动开启手势鼠标"/>
+       <ComboBoxItem Content="仅驻留托盘"/>
+       <ComboBoxItem Content="打开手势实验室"/>
+      </ComboBox>
+      <TextBlock Text="启动时"/>
+     </DockPanel></UniformGrid>
+    <DockPanel Margin="0,0,0,10"><ComboBox x:Name="DisplayMode" DockPanel.Dock="Right" Foreground="#101827" Width="148" Padding="6"><ComboBoxItem Content="动态指尖提示"/><ComboBoxItem Content="右下角小窗"/><ComboBoxItem Content="仅显示指针"/></ComboBox><TextBlock Text="鼠标跟踪提示"/></DockPanel>
     <TextBlock Style="{StaticResource hint}" Text="画面仅在本机处理，不保存、不上传。按 Ctrl + Alt + G 停止。"/>
     <Button Content="恢复默认值" Click="Reset" Background="Transparent" Foreground="#8CDFFF" Padding="0,10" HorizontalAlignment="Left" Margin="0,5,0,0"/>
    </StackPanel>
    <StackPanel Grid.Row="1" x:Name="HandsPage">
-    <TextBlock Style="{StaticResource hint}" Text="单手自然入镜时自动适应手掌大小与距离。参数仅在本次控制中使用。" Margin="0,0,0,12"/>
+    <TextBlock Style="{StaticResource hint}" Text="张掌显示五个点，握拳收成抓握图标。上下拉动页面，松开即停。" Margin="0,0,0,12"/>
     <CheckBox x:Name="Calibration" Content="自动校准指针移动范围"/>
     <UniformGrid Columns="2">
      <CheckBox x:Name="Snap" Content="靠近目标时吸附" Margin="0,0,12,13"/>
      <CheckBox x:Name="Steady" Content="指针防抖" Margin="12,0,0,13"/>
     </UniformGrid>
-    <CheckBox x:Name="ScrollHands" Content="食指和中指并拢，上下移动滚动页面"/>
+    <UniformGrid Columns="2">
+     <CheckBox x:Name="GrabHands" Content="张掌握拳，抓住页面" Margin="0,0,12,13"/>
+     <CheckBox x:Name="ScrollHands" Content="双指并拢滚动" Margin="12,0,0,13"/>
+    </UniformGrid>
     <CheckBox x:Name="EscapeHands" Content="五指张开，左右摆手一次发送 Esc"/>
     <CheckBox x:Name="Wave" Content="横挥切换应用、媒体和浏览器标签"/>
     <TextBlock Style="{StaticResource hint}" Text="四指靠拢横挥切应用，双指横挥切标签。" Margin="0,0,0,10"/>

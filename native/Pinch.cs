@@ -23,9 +23,42 @@ sealed class Pinch
     public static double Palm(Point[] h, double aspect) => Math.Max(.01,Math.Max(Distance(h,0,9,aspect),Distance(h,5,17,aspect)));
     public static double Gap(Point[] h, double aspect) => Distance(h,4,8,aspect)/Palm(h,aspect);
     public bool Stabilize { get; set; } = true;
+    public double SlowGain { get; set; } = .25;
+    readonly PointerMotion pointer = new();
+    readonly RelativeMotion relative = new();
     Point filtered;
     int edgeX,edgeY;
     bool closing;
+    bool thumbHint;
+    double hintGap;
+    long hintTime;
+    public bool ShowThumb => Held || thumbHint;
+    // Visual feedback only. Never change the click thresholds or pointer lock.
+    void ObserveThumb(double gap,long now)
+    {
+        if (!Armed || Held || now-hintTime>360)
+        {
+            thumbHint=false;
+            hintGap=gap; hintTime=now;
+            return;
+        }
+        if (thumbHint)
+        {
+            if (gap>hintGap+.065)
+            {
+                thumbHint=false;
+                hintGap=gap; hintTime=now;
+            }
+            else if (gap<hintGap-.015) { hintGap=gap; hintTime=now; }
+            return;
+        }
+        if (gap>=hintGap) { hintGap=gap; hintTime=now; }
+        else if (gap<=Open+.12 && hintGap-gap>=.055)
+        {
+            thumbHint=true;
+            hintGap=gap; hintTime=now;
+        }
+    }
     long closingAt, peakAt, recoverUntil;
     double peakGap;
     Point peakPalm, releasePalm;
@@ -33,6 +66,10 @@ sealed class Pinch
     public bool LimitEdges(Point tip,double maxX,double maxY,bool open)
     {
         if (Held || Locked || !open) return false;
+        // Adaptive motion already clamps the displayed point. Latching the
+        // raw fingertip again would discard fine adjustments and jump on exit.
+        if (SlowGain<1)
+            return Cursor.X<=0 || Cursor.X>=maxX || Cursor.Y<=0 || Cursor.Y>=maxY;
         // The wrist is most likely to leave the image near the bottom corners.
         // Capture only the final sliver, and release each axis independently.
         if (tip.Y>=maxY*.992 && (tip.X<=maxX*.007 || tip.X>=maxX*.993))
@@ -55,8 +92,9 @@ sealed class Pinch
     public void Snap(Point target) { if (!Held) Cursor = target; }
     Point origin;
     Vector palmOffset;
-    public Transition CameraUpdate(Point tip,double gap,long now,Point palm,double scale,CameraArea area,Rect screen)
+    public Transition CameraUpdate(Point tip,double gap,long now,Point palm,double scale,CameraArea area,Rect screen,Trackpad? pad=null,bool dragLesson=false)
     {
+        ObserveThumb(gap,now);
         Locked=false;
         if (Armed && !Held && gap>Close)
         {
@@ -79,23 +117,35 @@ sealed class Pinch
                     closing=true; closingAt=now;
                 }
             }
-            if (closing || (now<recoverUntil && (palm-releasePalm).Length<.014))
+            bool resting=recoverUntil!=0 && (palm-releasePalm).Length<.014;
+            if (closing || (now<recoverUntil && resting))
             {
+                relative.Reset();
                 Locked=true;
                 return Transition.None;
             }
+            if (pad==null && resting && gap>=Open) pointer.Start(tip,Cursor,now);
             recoverUntil=0;
         }
         // Move the locked target by the raw palm delta, then use the same
         // response curve as pointing. Never clamp the palm itself.
         var wasHeld=Held;
         Point drag=Cursor;
-        if (wasHeld)
+        if (wasHeld && pad is { } dragPad)
+        {
+            drag=Trackpad.Clip((Dragging ? Cursor : Anchor)+dragPad.Scale(palm-dragPalm,screen),screen);
+        }
+        else if (wasHeld)
         {
             var mapped=area.Map(palm+palmOffset);
             drag=new(screen.X+mapped.X*screen.Width,screen.Y+mapped.Y*screen.Height);
         }
-        var change=Update(tip,gap,now,drag,scale);
+        if (pad is { } track)
+        {
+            if (!wasHeld && gap>=Open) tip=relative.Move(tip,now,screen,track,SlowGain,Stabilize);
+            else { relative.Reset(); tip=track.Cursor; }
+        }
+        var change=Update(tip,gap,now,drag,scale,screen,pad!=null,dragLesson);
         if (!wasHeld && !Held && peakGap==0 && Armed)
         {
             peakGap=gap; peakPalm=palm; peakAt=now;
@@ -107,7 +157,8 @@ sealed class Pinch
             recoverUntil=now+135;
             peakGap=gap; peakPalm=palm; peakAt=now;
         }
-        if (!wasHeld && Held)
+        if (pad!=null && ((!wasHeld && Held) || Dragging)) dragPalm=palm;
+        if (pad==null && !wasHeld && Held)
             palmOffset=area.Sample(new Point((Anchor.X-screen.X)/screen.Width,(Anchor.Y-screen.Y)/screen.Height))-palm;
         if (Dragging)
             Cursor=new Point(drag.X<=screen.Left || drag.X>=screen.Right ? drag.X : Cursor.X,
@@ -115,6 +166,7 @@ sealed class Pinch
         return change;
     }
     bool moved, rightReady;
+    Point dragPalm;
     long began, lastOpen;
     Vector micro;
     int steadyFrames;
@@ -125,15 +177,21 @@ sealed class Pinch
     {
         var dragging = Dragging;
         Held = Dragging = Armed = false;
-        closing=Locked=false; peakGap=0; recoverUntil=0;
+        closing=Locked=thumbHint=false; peakGap=0; recoverUntil=0;
+        pointer.Reset();
+        relative.Reset();
         steadyFrames=edgeX=edgeY=0; micro=default;
         return dragging ? Transition.Cancel : Transition.None;
     }
-    public Transition Update(Point tip, double gap, long now, Point? palm = null, double scale = 1)
+    public Transition Update(Point tip, double gap, long now, Point? palm = null, double scale = 1, Rect? screen = null,bool integrated=false,bool dragLesson=false)
     {
         if (!Armed)
         {
-            filtered = Cursor = tip; Armed = gap >= Open; lastOpen=now;
+            filtered = Cursor = screen is { } viewport
+                ? new Point(Math.Clamp(tip.X,viewport.Left,viewport.Right),Math.Clamp(tip.Y,viewport.Top,viewport.Bottom))
+                : tip;
+            Armed = gap >= Open; lastOpen=now;
+            pointer.Start(tip,Cursor,now);
             return Transition.None;
         }
         if (!Held)
@@ -141,10 +199,19 @@ sealed class Pinch
             if (gap <= Close)
             {
                 Held = true; moved = rightReady = false; Anchor = Cursor; origin = palm ?? tip; began = now; steadyFrames=0;
+                // Step four is a sandbox. Waiting to read its prompt must not
+                // latch a right click or prevent a short stroke from starting.
+                if (dragLesson) { Dragging=true; return Transition.BeginDrag; }
             }
             else if (gap >= Open || now-lastOpen>140)
             {
                 if (gap >= Open) lastOpen=now;
+                if (integrated) { filtered=Cursor=tip; return Transition.None; }
+                if (screen is { } bounds && SlowGain<1)
+                {
+                    filtered=Cursor=pointer.Move(tip,now,bounds,SlowGain,Stabilize);
+                    return Transition.None;
+                }
                 var delta = tip - filtered;
                 var distance = delta.Length / scale;
                 // Reject a single noisy sample but allow sustained one-pixel corrections.
@@ -159,7 +226,12 @@ sealed class Pinch
         if (gap >= Open)
         {
             Held = false; filtered = Cursor; lastOpen=now;
-            if (Dragging) { Dragging = false; return Transition.Drop; }
+            if (Dragging)
+            {
+                if (dragLesson) filtered=Cursor=Anchor+((palm??tip)-origin);
+                Dragging = false;
+                return Transition.Drop;
+            }
             if (moved || now-began < 25) return Transition.None;
             return now-began >= RightDelay ? Transition.RightClick : Transition.Tap;
         }
@@ -174,7 +246,8 @@ sealed class Pinch
         if (Dragging)
         {
             var delta = Anchor + motion - Cursor;
-            if (!Stabilize || delta.Length > 2*scale) Cursor += delta * (Stabilize ? .72 : 1);
+            if (integrated || dragLesson) Cursor=Anchor+motion;
+            else if (!Stabilize || delta.Length > 2*scale) Cursor += delta * (Stabilize ? .72 : 1);
             return Transition.Move;
         }
         if (!moved && now-began>=RightDelay) rightReady=true;
@@ -191,6 +264,13 @@ sealed class DesktopInput
     }
     [DllImport("user32")] static extern uint SendInput(uint n, Input[] inputs, int size);
     [DllImport("user32")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32")] static extern bool GetCursorPos(out XY p);
+    Point simulatedCursor;
+    public Point? Current()
+    {
+        if (Simulated) return simulatedCursor;
+        return GetCursorPos(out var p) ? new Point(p.x,p.y) : null;
+    }
     [DllImport("user32")] static extern nint WindowFromPoint(XY p);
     [DllImport("user32")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32")] public static extern uint GetDoubleClickTime();
@@ -212,8 +292,14 @@ sealed class DesktopInput
     static bool Busy() => new[] { 1, 2, 16, 17, 18, 91, 92 }.Any(key => (GetAsyncKeyState(key)&0x8000)!=0);
     public void Wheel(Point target, int lines)
     {
-        if (down || Busy() || !Go(target)) return;
-        SendInput(1,[new Input { flags = 0x800, data = unchecked((uint)(lines*120)) }],Marshal.SizeOf<Input>());
+        if (Simulated || down || Busy() || !Go(target)) return;
+        ScrollHere(lines*120);
+    }
+    public void ScrollHere(int units)
+    {
+        if (Simulated) { simulateScroll?.Invoke(units); return; }
+        if (down || Busy() || units==0) return;
+        SendInput(1,[new Input { flags = 0x800, data = unchecked((uint)units) }],Marshal.SizeOf<Input>());
     }
     [DllImport("user32")] static extern nint GetForegroundWindow();
     public void Escape(nint target)
@@ -253,11 +339,16 @@ sealed class DesktopInput
     bool down, desktopDrag;
     readonly Action<Point,uint[]>? simulate;
     public bool Simulated => simulate != null;
-    public DesktopInput(Action<Point,uint[]>? simulate = null) => this.simulate=simulate;
+    readonly Action<int>? simulateScroll;
+    public DesktopInput(Action<Point,uint[]>? simulate = null, Action<int>? simulateScroll = null)
+    {
+        this.simulate=simulate;
+        this.simulateScroll=simulateScroll;
+    }
     bool Occupied => simulate==null && ((GetAsyncKeyState(1)|GetAsyncKeyState(2)) & 0x8000)!=0;
     bool Send(Point p, params uint[] flags)
     {
-        if (simulate!=null) { simulate(p,flags); return true; }
+        if (simulate!=null) { simulatedCursor=new Point(Math.Round(p.X),Math.Round(p.Y)); simulate(simulatedCursor,flags); return true; }
         if (!Go(p)) return false;
         if (flags.Length==0 || Mouse(flags)) return true;
         if (flags.Length==2) Mouse(flags[1]);
@@ -265,10 +356,11 @@ sealed class DesktopInput
     }
     Point anchor, previous;
     long lastTap = -10000;
-    public Point Follow(Point p, long now)
+    public Point Follow(Point p, long now,bool relative=false)
     {
-        if (now-lastTap <= GetDoubleClickTime() && (p-previous).Length <= 12) p=previous;
+        if (now-lastTap <= GetDoubleClickTime() && (p-previous).Length <= (relative ? 3 : 12)) p=previous;
         else lastTap=-10000;
+        if (relative && Current() is Point live && Math.Round(p.X)==live.X && Math.Round(p.Y)==live.Y) return p;
         if (!down && !Occupied) Send(p);
         return p;
     }

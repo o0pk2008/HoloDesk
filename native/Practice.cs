@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Threading.Tasks;
 using System.Globalization;
 using System.IO;
 using System.Windows.Media.Imaging;
@@ -26,12 +27,12 @@ sealed class Practice : Window
     static readonly string[] headings = ["让指针跟着食指走", "短捏一次，左键单击", "连续捏两次，打开文件", "捏住图标，移动后松开", "原地长捏，打开右键菜单", "练习完成"];
     static readonly string[] lessons = [
     "伸出食指，让指针在圆环内停留半秒。也可以把鼠标移到圆环内。",
- "用青色食指点对准按钮，金色拇指点靠近食指，看到金环后松开。也可以单击。",
+ "用青点对准按钮，拇指靠近时会出现金点。捏到食指圆环变金后松开。",
  "对准示例文件，连续捏合、松开两次，间隔按 Windows 双击速度判定。也可以双击。",
- "捏住后向右移动，在虚线框内松开。拖动窗口时用同样的动作捏住标题栏。",
+ "在右侧练习区捏住文件，保持捏合，整只手向右平移。看到绿框后松开。",
  "对准文件，捏住不动，等金环填满再松开。也可以直接用鼠标右键点击。",
  "点击「完成跟练」退出，或先开启摄像头，再用手势操作。"];
-    public Practice(Sensor input, bool test = false)
+    public Practice(Sensor input, bool test = false,bool autoCamera=false)
     {
         sensor = input;
         Title = "HoloDesk · 操作跟练"; WindowStyle = WindowStyle.None;
@@ -93,14 +94,21 @@ sealed class Practice : Window
             }
         };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
-        camera.Click += async (_, _) =>
+        async Task StartCamera(bool automatic)
         {
             if (sensor.Running) { sensor.Stop(); return; }
             camera.IsEnabled = false;
+            if (board.Stage<5) hint.Text=lessons[board.Stage];
             try { await sensor.Start(true); }
-            catch (Exception e) { if (IsVisible) MessageBox.Show(this, e.Message); }
+            catch (Exception e)
+            {
+                if (!IsVisible) return;
+                if (automatic) hint.Text="摄像头未启动，可用鼠标练习或点击「用摄像头跟练」重试。";
+                else MessageBox.Show(this,e.Message);
+            }
             finally { camera.IsEnabled = true; }
-        };
+        }
+        camera.Click += async (_, _) => await StartCamera(false);
         timer.Tick += (_, _) =>
         {
             camera.Content = sensor.Running ? "停止摄像头" : sensor.Starting ? "正在开启…" : board.Stage == 5 ? "开启摄像头" : "用摄像头跟练";
@@ -109,7 +117,11 @@ sealed class Practice : Window
             if (board.AdvanceReady) Step(board.Stage + 1);
             board.InvalidateVisual();
         };
-        Loaded += (_, _) => { sensor.Stop(); sensor.Lesson = board; timer.Start(); };
+        Loaded += async (_, _) =>
+        {
+            sensor.Stop(); sensor.Lesson = board; timer.Start();
+            if (autoCamera) await StartCamera(true);
+        };
         Closed += (_, _) => { timer.Stop(); sensor.EndLesson(continueControl); };
         Step(0);
     }
@@ -145,10 +157,11 @@ sealed class Practice : Window
     {
         Show(); UpdateLayout();
         var t = Environment.TickCount64;
-        for (int i = 0; i <= 5; i++)
+        for (int i = 0; i <= 7; i++)
         {
-            Step(i == 5 ? 1 : i);
-            if (i == 5) board.PreviewPinch();
+            Step(i==7 ? 3 : i>=5 ? 1 : i);
+            if (i==7) board.PreviewDropCue();
+            else if (i >= 5) board.PreviewPinch(i==6);
             UpdateLayout();
             {
                 var bmp = new RenderTargetBitmap(1280, 800, 96, 96, PixelFormats.Pbgra32); bmp.Render((Visual)Content);
@@ -176,18 +189,37 @@ sealed class PracticeBoard : FrameworkElement
     static Brush Solid(byte r, byte g, byte b) { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
     public int Stage { get; private set; }
     double? previewPhase;
-    public void PreviewPinch()
+    public void PreviewDropCue()
     {
-        previewPhase = .15;
+        previewPhase=.72;
+        var grip=new Pinch();
+        var joints=new Point[21];
+        joints[4]=new Point(-.018,.012);
+        void Frame(Point p,double gap,int t) =>
+            Input(grip,grip.Update(p,gap,t,dragLesson:true),t,joints);
+        Frame(Target,1,0);
+        Frame(Target,.2,100);
+        Frame(Goal,.2,1200);
+        if (!dragging || !CanDrop(point) || Passed) throw new Exception("Drop cue missing");
+        InvalidateVisual();
+    }
+    public void PreviewPinch(bool approaching)
+    {
+        previewPhase = approaching ? .25 : .15;
         var h = new Point[21];
-        h[4] = new Point(-.123,.086);
+        h[4] = approaching ? new Point(-.054,.046) : new Point(-.123,.086);
         var grip = new Pinch();
-        Input(grip,grip.Update(Target,1,0),Environment.TickCount64,h);
+        Pinch.Transition Frame(double gap,int t) => grip.CameraUpdate(Target,gap,t,new Point(.5,.5),1,
+            new CameraArea(22,.74),new Rect(0,0,Width,Height));
+        var change=Frame(1,0);
+        if (approaching) change=Frame(.53,100);
+        Input(grip,change,Environment.TickCount64,h);
     }
     public bool CameraOn { get; set; }
+    public Point VirtualCursor { get; set; }
     public Action<Point>? CompletionTap { get; set; }
     Point[]? landmarks;
-    bool held, armed, multiple;
+    bool held, armed, multiple, showThumb;
     public Point MapCamera(double x, double y) => new(Width * (.5 + x * .5), Height * y);
     long began, hit, hover = -1, first = -1000;
     Point start, point;
@@ -195,8 +227,9 @@ sealed class PracticeBoard : FrameworkElement
     bool dragging, hand;
     string feedback = "";
     public bool AdvanceReady => hit != 0 && Environment.TickCount64 - hit > 760;
-    internal Point Target => Stage == 3 ? new Point(708, 193) : new Point(840, 193);
-    internal Point Goal => new(972, 193);
+    internal Point Target => Stage == 3 ? new Point(730, 193) : new Point(840, 193);
+    internal Point Goal => new(950, 193);
+    bool CanDrop(Point p) => (Target+(p-start)-Goal).Length<=65 || (p-Goal).Length<=56;
     internal bool Passed => hit != 0;
     public PracticeBoard()
     {
@@ -209,9 +242,13 @@ sealed class PracticeBoard : FrameworkElement
     }
     public void Reset(int n)
     {
+        VirtualCursor=n==5 ? new Point(SystemParameters.PrimaryScreenWidth/2,SystemParameters.PrimaryScreenHeight/2)
+            : MapCamera(.36,.5);
         Stage = n; previewPhase = null; began = Environment.TickCount64; hit = 0; hover = -1; first = -1000; dragging = hand = held = multiple = false; landmarks = null; offset = default; feedback = ""; InvalidateVisual();
     }
-    bool Inside(Point p) => (p - Target).Length < 49;
+    bool Inside(Point p) => Stage==3
+        ? Math.Abs(p.X-Target.X)<=48 && Math.Abs(p.Y-Target.Y)<=48
+        : (p - Target).Length < 49;
     void Aim(Point p, long now)
     {
         point = p;
@@ -225,11 +262,11 @@ sealed class PracticeBoard : FrameworkElement
         if (dragging) offset = p - start;
     }
     void Begin(Point p) { if (hit == 0 && Stage == 3) { dragging = Inside(p); start = p; feedback = dragging ? "移动到右侧，松开放下" : "请从左边的目标开始"; } }
-    void End(Point p, long now)
+    void End(Point p, long now, bool wasReady=false)
     {
         if (!dragging) return; dragging = false; offset = p - start;
-        if ((Target + offset - Goal).Length < 65) { hit = now; offset = Goal - Target; }
-        else { offset = default; feedback = "再试一次，在虚线框内松开"; }
+        if (wasReady || CanDrop(p)) { hit = now; offset = Goal - Target; }
+        else { offset = default; feedback = "松开时未到绿框，请回到左边文件重试"; }
     }
     void Tap(Point p, long now)
     {
@@ -251,7 +288,8 @@ sealed class PracticeBoard : FrameworkElement
     {
         multiple = false; landmarks = joints; armed = grip.Armed;
         if (held && !grip.Held && change == Pinch.Transition.None) feedback = "轻捏后及时松开，再试一次";
-        held = grip.Held; rightProgress=grip.HoldProgress(now);
+        held = grip.Held; showThumb=grip.ShowThumb; rightProgress=grip.HoldProgress(now);
+        bool wasReady=dragging && CanDrop(point);
         hand = true; var p = grip.Cursor;
         Aim(p, now);
         switch (change)
@@ -259,13 +297,13 @@ sealed class PracticeBoard : FrameworkElement
             case Pinch.Transition.RightClick: RightClick(grip.Anchor,now); break;
             case Pinch.Transition.Tap: Tap(grip.Anchor, now); break;
             case Pinch.Transition.BeginDrag: Begin(grip.Anchor); Aim(p, now); break;
-            case Pinch.Transition.Drop: End(p, now); break;
+            case Pinch.Transition.Drop: End(p, now,wasReady); break;
         }
     }
     public void Verify(long now)
     {
         var grip = new Pinch();
-        void Frame(Point p, double gap, int elapsed) => Input(grip, grip.Update(p, gap, now + elapsed), now + elapsed);
+        void Frame(Point p, double gap, int elapsed) => Input(grip, grip.Update(p, gap, now + elapsed,dragLesson:Stage==3), now + elapsed);
         Frame(Stage < 3 ? MapCamera(.5,.5) : Target, 1, 0);
         if (Stage == 0) Frame(Target, 1, 550);
         if (Stage == 1 || Stage == 2)
@@ -274,7 +312,14 @@ sealed class PracticeBoard : FrameworkElement
             if (Stage == 2) { if (hit != 0) throw new Exception("single opened"); Frame(Target, .2, 340); Frame(Target, .7, 480); }
         }
         if (Stage == 4) { Frame(Target,.2,100); Frame(Target,.2,900); Frame(Target,.7,1010); }
-        if (Stage == 3) { Frame(Target, .2, 100); Frame(Goal, .2, 400); Frame(Goal, .7, 600); }
+        if (Stage == 3)
+        {
+            Frame(Target,.2,100); Frame(Target,.8,180);
+            if (Passed) throw new Exception("Stationary pinch accepted");
+            Frame(Target,.2,250); Frame(Goal,.2,320);
+            if (!dragging || !CanDrop(point) || Passed) throw new Exception("Fast drag feedback");
+            Frame(Goal+new Vector(80,0),.7,400);
+        }
         if (hit == 0) throw new Exception("lesson failed " + Stage);
     }
     static void Text(DrawingContext dc, string value, Point center, Brush brush, double size = 14)
@@ -403,12 +448,27 @@ sealed class PracticeBoard : FrameworkElement
             2 => t<.18 ? "对准文件" : t<.37 ? "第一次轻捏" : t<.54 ? "第二次轻捏" : "松开",
             _ => t<.17 ? "对准目标" : t<.29 ? "捏住" : t<.75 ? "保持捏合，向右移动" : "松开放下" };
         Text(dc,instruction,new Point(280,389),Mint,19);
-        if (Stage == 3) Object(dc, Goal, true);
+        bool ready=dragging && CanDrop(point);
+        if (Stage == 3)
+        {
+            var frame=new Rect(Goal.X-56,Goal.Y-56,112,112);
+            var outline=new Pen(ready || hit!=0 ? Mint : Pale,ready ? 3 : 1.6);
+            if (!ready && hit==0) outline.DashStyle=DashStyles.Dash;
+            if (ready) Glow(dc,Goal,96,Color.FromArgb(110,44,245,166));
+            dc.DrawRoundedRectangle(null,outline,frame,20,20);
+            if (!ready && hit==0) Text(dc,"放这里",Goal,Pale,16);
+            if (!ready && (dragging || (hand && armed && Inside(point))))
+            {
+                var icon=Target+offset;
+                dc.DrawRoundedRectangle(null,new Pen(dragging ? Brushes.Gold : Violet,2),new Rect(icon.X-46,icon.Y-46,92,92),20,20);
+            }
+            Text(dc,"桌面操作时，捏住后就开始移动，避免触发右键",new Point(840,338),Pale,14);
+        }
         Object(dc, Target + offset);
         if (hand && landmarks != null)
         {
             dc.PushClip(new RectangleGeometry(new Rect(540,0,600,430)));
-            HandOverlay.Tips(dc,landmarks,point,Width/2/.74,Height/.74,held);
+            HandOverlay.Tips(dc,landmarks,point,Width/2/.74,Height/.74,held,showThumb);
             if (held && Stage==4) HandOverlay.HoldRing(dc,point,rightProgress);
             dc.Pop();
         }
@@ -422,7 +482,11 @@ sealed class PracticeBoard : FrameworkElement
         string status = hit != 0 ? "✓  做到了" : multiple ? "请只用一只手练习" :
             CameraOn && !hand ? "请将一只手完整放入画面" :
             hand && Stage > 0 && !armed ? "先张开拇指和食指" :
-            hand && dragging ? "已捏住，移到虚线框内松开" :
+            ready ? "已到位，现在松开拇指和食指" :
+            dragging ? "已抓住，保持捏合，整只手向右移" :
+            hand && Stage==3 && held ? "没抓到文件，请松开后重新对准" :
+            hand && Stage==3 && Inside(point) ? "已对准，捏住文件向右移" :
+            hand && Stage==3 ? feedback!="" ? feedback : "将青点移到左边的文件上" :
             hand && Stage > 0 && !Inside(point) ? "用青色食指点对准目标" :
             hand && held && Stage==4 ? rightProgress>=1 ? "金环已满，松开发右键" : "保持不动，等金环填满" :
             hand && held && Stage > 0 ? Stage == 3 ? "已捏住，向右移动" : "已捏住，请松开" :

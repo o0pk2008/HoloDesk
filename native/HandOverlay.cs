@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace HoloDesk;
 
 // No focus or hit testing. A real Windows button remains clickable below the trace.
-sealed class HandOverlay : Window
+sealed partial class HandOverlay : Window
 {
     [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] static extern nint GetStyle(nint h, int index);
     [DllImport("user32", EntryPoint = "SetWindowLongPtrW")] static extern nint SetStyle(nint h, int index, nint value);
@@ -14,13 +14,14 @@ sealed class HandOverlay : Window
     static readonly Brush shade = new SolidColorBrush(Color.FromArgb(185, 8, 18, 34));
     Point[][] handsToDraw = [];
     PalmPose[]? shapes;
-    Point cursor; bool pinch; int display;
+    Point cursor; bool pinch, showThumb; int display;
     string? message;
     public CameraArea Area { get; set; } = new(22,.74);
     public double Progress { get; set; }
     public string? Feedback { get; set; }
     public void ShowPause(bool waking)
     {
+        EndGrab();
         string text = waking ? "双手移出画面即可恢复" : "已暂停  ·  摄像头开启中  ·  双拳保持 1.2 秒恢复";
         if (message == text && IsVisible) return;
         message = text;
@@ -37,11 +38,13 @@ sealed class HandOverlay : Window
         SetStyle(h, -20, GetStyle(h, -20) | 0x080000a0);
     }
     bool systemPointer;
-    public void Paint(Point[][] hands, Point tip, bool held, int mode, PalmPose[]? poses = null, bool systemMouse = false)
+    public void Paint(Point[][] hands, Point tip, bool held, int mode, PalmPose[]? poses = null, bool systemMouse = false, bool approaching = false)
     {
+        EndGrab();
         systemPointer = systemMouse && mode==2;
         if (systemPointer && !held && string.IsNullOrEmpty(Feedback)) { if (IsVisible) Hide(); return; }
         message = null;
+        showThumb = held || approaching;
         shapes = poses;
         handsToDraw = hands; cursor = tip; pinch = held; display = mode;
         if (!IsVisible) Show();
@@ -62,6 +65,11 @@ sealed class HandOverlay : Window
         var small = display == 1;
         var area = small ? new Rect(Width - 254, SystemParameters.WorkArea.Bottom - 196, 234, 176) : new Rect(0, 0, Width, Height);
         if (small) dc.DrawRoundedRectangle(shade, new Pen(colors[0], 1), area, 16, 16);
+        if (showGrab)
+        {
+            DrawGrab(dc,grabCenter,spreadOffsets,(double)GetValue(FoldProperty),small ? .60 : 1);
+            return;
+        }
         if (display == 2 && !systemPointer && handsToDraw.Length==1 && shapes?[0]!=PalmPose.Fist)
             Dot(dc,cursor,colors[0],6);
         for (int k=0; display!=2 && k<handsToDraw.Length; k++)
@@ -71,7 +79,7 @@ sealed class HandOverlay : Window
             var tip=Area.Map(h[8]);
             var index=small ? new Point(area.Left+h[8].X*area.Width,area.Top+h[8].Y*area.Height)
                 : handsToDraw.Length==1 ? cursor : new Point(tip.X*Width,tip.Y*Height);
-            Tips(dc,h,index,small ? area.Width : Width/Area.Range,small ? area.Height : Height/Area.Range,pinch,small);
+            Tips(dc,h,index,small ? area.Width : Width/Area.Range,small ? area.Height : Height/Area.Range,pinch,showThumb,small);
         }
         if (pinch && handsToDraw.Length==1) HoldRing(dc,cursor,Progress);
         if (display!=0 && !string.IsNullOrEmpty(Feedback))
@@ -104,11 +112,14 @@ sealed class HandOverlay : Window
         dc.DrawEllipse(null,new Pen(color,2),p,radius,radius);
         dc.DrawEllipse(color,null,p,1.6,1.6);
     }
-    public static void Tips(DrawingContext dc,Point[] hand,Point index,double width,double height,bool held,bool small=false)
+    public static void Tips(DrawingContext dc,Point[] hand,Point index,double width,double height,bool held,bool showThumb,bool small=false)
     {
-        var offset=hand[4]-hand[8];
-        var thumb=index+new Vector(offset.X*width,offset.Y*height);
-        Dot(dc,thumb,Brushes.Gold,small ? 4 : 5);
+        if (showThumb)
+        {
+            var offset=hand[4]-hand[8];
+            var thumb=index+new Vector(offset.X*width,offset.Y*height);
+            Dot(dc,thumb,Brushes.Gold,small ? 4 : 5);
+        }
         Dot(dc,index,held ? Brushes.Gold : colors[0],small ? 5 : 7);
     }
 }

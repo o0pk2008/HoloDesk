@@ -23,6 +23,19 @@ readonly record struct CameraArea(int Margin, double Range)
         var b=Bounds;
         return new(Curve((raw.X-b.X)/b.Width,b.Width/Range),Curve((raw.Y-b.Y)/b.Height,b.Height/Range));
     }
+    // Retain a small amount of travel beyond the guide for slow corrections.
+    // The actual cursor stays inside its viewport.
+    public Point Pointer(Point raw)
+    {
+        var b=Bounds;
+        static double Extend(double t,double gain)
+        {
+            if (t<0) return Math.Max(-PointerMotion.Reserve,t);
+            if (t>1) return Math.Min(1+PointerMotion.Reserve,t);
+            return Curve(t,gain);
+        }
+        return new(Extend((raw.X-b.X)/b.Width,b.Width/Range),Extend((raw.Y-b.Y)/b.Height,b.Height/Range));
+    }
     public Point Sample(Point target)
     {
         var b=Bounds;
@@ -67,6 +80,7 @@ sealed class EscapeWave
     bool active, latched;
     int direction;
     public bool Tracking => direction!=0 || latched;
+    public bool Completed => latched;
     public void Reset() { active=latched=false; direction=0; neutral=0; }
     public bool Track(bool open,Point p,long now)
     {
@@ -145,6 +159,19 @@ sealed class Motion
     }
     public static void Verify()
     {
+        var hint=new Pinch();
+        void CheckHint(double gap,long t,bool visible)
+        {
+            hint.CameraUpdate(new Point(500,300),gap,t,new Point(.5,.5),1,new CameraArea(22,.74),new Rect(0,0,1000,600));
+            if (hint.ShowThumb!=visible) throw new Exception($"Thumb hint at {t}");
+        }
+        CheckHint(.8,0,false); CheckHint(.7,40,false); CheckHint(.68,80,false);
+        CheckHint(.65,120,true); CheckHint(.67,160,true); CheckHint(.8,200,false);
+        CheckHint(.61,250,true); CheckHint(.61,650,false);
+        CheckHint(.59,700,false); CheckHint(.57,775,false); CheckHint(.54,850,true);
+        CheckHint(.25,920,true); CheckHint(.39,1800,true); CheckHint(.56,1850,false);
+        CheckHint(.3,1920,true); hint.Reset();
+        if (hint.ShowThumb) throw new Exception("Thumb hint survived tracking loss");
         foreach (int sign in new[]{-1,1})
         {
             var wave=new EscapeWave();
@@ -156,8 +183,12 @@ sealed class Motion
             if (Swing(0,2100) || Swing(.16,2250) || !Swing(0,2400)) throw new Exception("Wave rearm");
             wave.Reset();
             if (Swing(0,4000) || Swing(.16,4150) || Swing(0,4500)) throw new Exception("Interrupted wave");
-            var corner=new Pinch();
+            var corner=new Pinch { SlowGain=1 };
             var near=new Point(sign<0 ? 6 : 994,596);
+            var precise=new Pinch();
+            precise.CameraUpdate(near,1,0,new Point(.5,.5),1,new CameraArea(22,.74),new Rect(0,0,1000,600));
+            if (precise.LimitEdges(near,1000,600,true) || precise.Cursor!=near)
+                throw new Exception("Precision target snapped to bottom corner");
             corner.Update(near,1,0);
             if (!corner.LimitEdges(near,1000,600,true) || corner.Cursor!=new Point(sign<0 ? 0 : 1000,600))
                 throw new Exception("Bottom corner");
@@ -190,7 +221,7 @@ sealed class Motion
             grab.CameraUpdate(new Point(960,540),.1,450,rect.BottomRight,1,area,screen);
             if (grab.Cursor!=screen.BottomRight || !grab.Dragging) throw new Exception("Edge drag");
         }
-        var edge=new Pinch();
+        var edge=new Pinch { SlowGain=1 };
         edge.Update(new Point(500,300),1,0);
         bool Edge(double x,long t)
         {

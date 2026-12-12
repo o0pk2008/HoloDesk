@@ -23,6 +23,9 @@ partial class Welcome : Window
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height; MaxWidth = SystemParameters.WorkArea.Width;
         Populate(scene.Options);
+        RelativeMode.Checked += (_,_) => UpdateMode();
+        RelativeMode.Unchecked += (_,_) => UpdateMode();
+        UpdateMode();
         MarginSlider.ValueChanged += (_,_) => sensor.PreviewArea((int)MarginSlider.Value);
         Closed += (_,_) => sensor.PreviewArea(scene.Options.EdgeMargin);
         ShowStep(0);
@@ -31,11 +34,18 @@ partial class Welcome : Window
     void Populate(Preferences options)
     {
         Speed.Value = options.MouseSpeed; RightDelay.Value=options.RightDelay; WindowsFirst.IsChecked = options.WindowsFirst;
-        MarginSlider.Value=options.EdgeMargin;
+        RelativeMode.IsChecked=options.RelativeMouse; MarginSlider.Value=options.EdgeMargin; PrecisionSlider.Value=options.SlowSpeed;
         Calibration.IsChecked = options.Calibrate; Snap.IsChecked = options.Snap; Steady.IsChecked = options.Stabilize;
-        ScrollHands.IsChecked = options.Scroll; Wave.IsChecked = options.Swipe; EscapeHands.IsChecked = options.WaveEscape; SleepMode.IsChecked = options.Idle;
+        GrabHands.IsChecked = options.GrabScroll; ScrollHands.IsChecked = options.Scroll; Wave.IsChecked = options.Swipe; EscapeHands.IsChecked = options.WaveEscape; SleepMode.IsChecked = options.Idle;
         PinchLimit.Value = options.PinchDistance; ReleaseLimit.Value = options.ReleaseDistance;
-        AutoSensor.IsChecked = options.OpenLab; DisplayMode.SelectedIndex = options.HandDisplay;
+        StartupMode.SelectedIndex = (int)options.Launch; DisplayMode.SelectedIndex = options.HandDisplay;
+    }
+    void UpdateMode()
+    {
+        bool absolute=RelativeMode.IsChecked!=true;
+        MarginSlider.IsEnabled=Calibration.IsEnabled=Snap.IsEnabled=absolute;
+        ModeHint.Text=absolute ? "绝对定位按指尖位置控制。慢移值越低越细，100% 关闭变速。" :
+            "握拳回位，再伸食指继续。留白、吸附和校准仅用于绝对定位。";
     }
     void SpeedChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => Value.Text = $"{Speed.Value:0}%";
     void MoveWindow(object sender, MouseButtonEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); }
@@ -47,8 +57,8 @@ partial class Welcome : Window
     void Advance(object sender, RoutedEventArgs e)
     {
         if (index < 3) { ShowStep(index + 1); return; }
-        var options = new Preferences(WindowsFirst.IsChecked == true, (int)Speed.Value, (int)RightDelay.Value, AutoSensor.IsChecked == true, DisplayMode.SelectedIndex, (int)PinchLimit.Value, (int)ReleaseLimit.Value,
-            Calibration.IsChecked == true, Snap.IsChecked == true, Steady.IsChecked == true, ScrollHands.IsChecked == true, Wave.IsChecked == true, SleepMode.IsChecked == true,(int)MarginSlider.Value, EscapeHands.IsChecked == true);
+        var options = new Preferences(WindowsFirst.IsChecked == true, (int)Speed.Value, (int)RightDelay.Value, (LaunchMode)StartupMode.SelectedIndex, DisplayMode.SelectedIndex, (int)PinchLimit.Value, (int)ReleaseLimit.Value,
+            Calibration.IsChecked == true, Snap.IsChecked == true, Steady.IsChecked == true, ScrollHands.IsChecked == true, Wave.IsChecked == true, SleepMode.IsChecked == true,(int)MarginSlider.Value, EscapeHands.IsChecked == true, GrabHands.IsChecked == true, (int)PrecisionSlider.Value, RelativeMode.IsChecked == true);
         try { options.Save(path); } catch (Exception ex) { MessageBox.Show(this, "设置保存失败，请检查本地应用数据目录是否可写。\n" + ex.Message, "HoloDesk"); return; }
         apply(options); sensor.ApplyDistances(); Close();
     }
@@ -93,7 +103,7 @@ partial class Welcome : Window
         var count = await Diagnostics.CameraCount();
         if (current != revision) return;
         Status(Camera, count switch { null => "无法读取摄像头列表，请检查设备或权限", 0 => "未检测到摄像头，可换到带摄像头的电脑", _ => $"检测到 {count} 个已启用的视频采集设备" }, count > 0);
-        Advice.Text = count > 0 ? "右键托盘 H 图标选择「开启手势鼠标」，允许摄像头访问。Ctrl + Alt + G 可停止控制。" : "可直接将 HoloDesk.exe 拷贝到带摄像头的笔记本。鼠标、快捷键和模拟手仍可使用。";
+        Advice.Text = count > 0 ? "默认在启动时开启手势鼠标。按 Ctrl + Alt + G 可停止采集。" : "可直接将 HoloDesk.exe 拷贝到带摄像头的笔记本。鼠标、快捷键和模拟手仍可使用。";
     }
     public async Task Verify(string folder)
     {
@@ -106,8 +116,16 @@ partial class Welcome : Window
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(picture));
             using var output = File.Create(Path.Combine(folder, $"guide-{i}.png")); encoder.Save(output);
         }
-        Speed.Value = 125; RightDelay.Value=800; PinchLimit.Value=24; ReleaseLimit.Value=61; MarginSlider.Value=26; EscapeHands.IsChecked=false;
+        if (StartupMode.SelectedIndex!=(int)LaunchMode.Control) throw new Exception("Default camera setting");
+        var legacy=Path.Combine(folder,"legacy-settings.json");
+        File.WriteAllText(legacy,"{\"OpenLab\":false,\"MouseSpeed\":95}");
+        if (Preferences.Load(legacy) is not { Launch:LaunchMode.Control,MouseSpeed:95 })
+            throw new Exception("Existing installations should start control");
+        File.WriteAllText(legacy,"{\"OpenLab\":true}");
+        if (Preferences.Load(legacy)?.Launch!=LaunchMode.Lab) throw new Exception("Legacy lab preference");
+        StartupMode.SelectedIndex=(int)LaunchMode.Tray;
+        Speed.Value = 125; RightDelay.Value=800; PinchLimit.Value=24; ReleaseLimit.Value=61; MarginSlider.Value=26; PrecisionSlider.Value=35; EscapeHands.IsChecked=false; GrabHands.IsChecked=false; RelativeMode.IsChecked=false;
         Advance(this, new RoutedEventArgs());
-        if (Preferences.Load(path) != new Preferences(MouseSpeed:125,RightDelay:800,PinchDistance:24,ReleaseDistance:61,EdgeMargin:26,WaveEscape:false)) throw new Exception("Settings round trip");
+        if (Preferences.Load(path) != new Preferences(Launch:LaunchMode.Tray,MouseSpeed:125,RightDelay:800,PinchDistance:24,ReleaseDistance:61,EdgeMargin:26,WaveEscape:false,GrabScroll:false,SlowSpeed:35,RelativeMouse:false)) throw new Exception("Settings round trip");
     }
 }

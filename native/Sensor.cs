@@ -29,6 +29,8 @@ sealed class Sensor : IDisposable
     readonly AirGestures air = new();
     readonly Motion motion = new();
     readonly EscapeWave wave = new();
+    readonly GrabScroll grabScroll = new();
+    nint scrollWindow;
     nint waveWindow;
     readonly Reach reach = new();
     public void PreviewArea(int margin)
@@ -50,6 +52,7 @@ sealed class Sensor : IDisposable
     public void ApplyDistances()
     {
         reach.Clear(); grip.Stabilize=scene.Options.Stabilize;
+        grip.SlowGain=scene.Options.SlowSpeed/100d;
         if (!scene.Options.Idle) SetIdle(false);
         ResetTracking();
         grip.Close = scene.Options.PinchDistance / 100d;
@@ -240,25 +243,35 @@ sealed class Sensor : IDisposable
         bool fist = Array.IndexOf(poses,PalmPose.Fist) >= 0;
         double width = SystemParameters.PrimaryScreenWidth, height = SystemParameters.PrimaryScreenHeight;
         var h = hands[0];
-        if (scene.Options.Calibrate && Lesson==null && hands.Length==1 && !fist && !block && !grip.Held && Pinch.Gap(h,aspect)>grip.Open)
+        if (!scene.Options.RelativeMouse && scene.Options.Calibrate && Lesson==null && hands.Length==1 && !fist && !block && !grip.Held && Pinch.Gap(h,aspect)>grip.Open)
             reach.Observe(h,aspect);
         var area = CurrentArea;
+        var options=scene.Options;
+        bool relative=options.RelativeMouse;
+        Trackpad Pad(Point start) => new(start,Math.Clamp(aspect,.25,5),options.MouseSpeed/100d);
         var tip = area.Map(h[8]);
+        var pointerTip=!relative && grip.SlowGain<1 ? area.Pointer(h[8]) : tip;
+        var pointerPos=new Point(pointerTip.X*(width-1),pointerTip.Y*(height-1));
         var palm = new Point((h[5].X+h[9].X+h[17].X)/3, (h[5].Y+h[9].Y+h[17].Y)/3);
         var pos = new Point(tip.X * (width - 1), tip.Y * (height - 1));
         double Gap(Point[] p) => Pinch.Gap(p, aspect);
         if (Lesson is { } lesson)
         {
             if (hands.Length != 1) { Cancel(); lesson.MultipleHands(); return; }
-            if (fist) { Cancel(); return; }
+            // Bent index fingers with the other fingers tucked can look like
+            // a fist. Keep a captured practice pinch until the fingers reopen.
+            bool practicePinch=lesson.Stage==3 && grip.Armed && (grip.Held || Gap(h)<grip.Open);
+            if (fist && !practicePinch) { Cancel(); return; }
             if (lesson.Stage == 5)
             {
                 // Show the full-screen pointer but keep all input inside the guide.
-                var change = grip.CameraUpdate(pos, Gap(h), last, palm, Math.Max(1,width/1250),area,new Rect(0,0,width-1,height-1));
+                var change = grip.CameraUpdate(relative?h[8]:pointerPos, Gap(h), last, palm, Math.Max(1,width/1250),area,
+                    new Rect(0,0,width-1,height-1),relative?Pad(lesson.VirtualCursor):null);
+                lesson.VirtualCursor=grip.Cursor;
                 if (!test)
                 {
                     overlay ??= new HandOverlay(); overlay.Area=area; overlay.Progress=0; overlay.Feedback=null;
-                    overlay.Paint(hands, grip.Cursor, grip.Held, scene.Options.HandDisplay);
+                    overlay.Paint(hands, grip.Cursor, grip.Held, scene.Options.HandDisplay,approaching:grip.ShowThumb);
                 }
                 if (change == Pinch.Transition.Tap)
                 {
@@ -270,12 +283,22 @@ sealed class Sensor : IDisposable
                 }
                 return;
             }
-            var local = lesson.MapCamera(tip.X,tip.Y);
-            var ev = grip.CameraUpdate(local, Gap(h), last, palm,1,area,new Rect(lesson.Width/2,0,lesson.Width/2,lesson.Height));
+            var local = lesson.MapCamera(pointerTip.X,pointerTip.Y);
+            var ev = grip.CameraUpdate(relative?h[8]:local, Gap(h), last, palm,1,area,
+                new Rect(lesson.Width/2,0,lesson.Width/2,lesson.Height),relative?Pad(lesson.VirtualCursor):null,dragLesson:lesson.Stage==3);
+            lesson.VirtualCursor=grip.Cursor;
             lesson.Input(grip, ev, last, h);
             return;
         }
-        var options=scene.Options;
+        void ShowGrab(bool held)
+        {
+            if (test) return;
+            if (mouse.Current() is not Point pixel) { overlay?.Hide(); return; }
+            var dpi=VisualTreeHelper.GetDpi(scene);
+            var pointer=new Point(pixel.X/dpi.DpiScaleX,pixel.Y/dpi.DpiScaleY);
+            (overlay??=new HandOverlay()).PaintGrab(h,palm,pointer,aspect,options.HandDisplay,
+                poses[0]==PalmPose.Spread,held);
+        }
         bool wavePose=options.WaveEscape && hands.Length==1 && !block && !grip.Held &&
             Gap(h)>=grip.Open && (poses[0]==PalmPose.Spread || (!options.Swipe && poses[0]==PalmPose.Flat));
         if (wavePose && waveWindow!=DesktopInput.Foreground)
@@ -284,15 +307,39 @@ sealed class Sensor : IDisposable
         }
         if (grip.Held || block || hands.Length!=1 || fist) wave.Reset();
         bool escape=wave.Track(wavePose,palm,last);
-        if (wavePose && wave.Tracking)
+        if (wavePose && wave.Tracking && (wave.Completed || poses[0]!=PalmPose.Spread))
         {
+            grabScroll.Reset();
             motion.Reset(); ResetGrip(); air.Reset();
             if (escape)
             {
                 if (scene.IsVisible && scene.IsActive) scene.Back();
                 else if (!test) mouse.Escape(waveWindow);
             }
-            if (!test) overlay?.Hide();
+            if (poses[0]==PalmPose.Spread) ShowGrab(false);
+            else if (!test) overlay?.Hide();
+            return;
+        }
+        if (options.GrabScroll && hands.Length==1 && !scene.IsVisible && !block && !grip.Held &&
+            op is not ("files" or "windows" or "back") && !wave.Completed &&
+            !(options.Swipe && !grabScroll.Active && poses[0]==PalmPose.Flat))
+        {
+            var foreground=DesktopInput.Foreground;
+            if (scrollWindow!=foreground) { grabScroll.Reset(); scrollWindow=foreground; }
+            if (grabScroll.Track(poses[0],palm,last,out var units))
+            {
+                motion.Reset(); ResetGrip(); air.Reset();
+                if (units!=0 && (!test || mouse.Simulated)) mouse.ScrollHere(units);
+                ShowGrab(grabScroll.Gripped);
+                return;
+            }
+        }
+        else grabScroll.Reset();
+        if (hands.Length==1 && poses[0]==PalmPose.Spread && !block && !grip.Held &&
+            op is not ("files" or "windows" or "back"))
+        {
+            motion.Reset(); ResetGrip(); air.Reset();
+            ShowGrab(false);
             return;
         }
         string? feedback=null;
@@ -310,7 +357,8 @@ sealed class Sensor : IDisposable
             if (move.Wheel!=0 && !test)
             {
                 var dpi=VisualTreeHelper.GetDpi(scene);
-                mouse.Wheel(new Point(pos.X*dpi.DpiScaleX,pos.Y*dpi.DpiScaleY),move.Wheel);
+                if (relative) mouse.ScrollHere(move.Wheel*120);
+                else mouse.Wheel(new Point(pos.X*dpi.DpiScaleX,pos.Y*dpi.DpiScaleY),move.Wheel);
             }
             if (move.Direction!=0)
             {
@@ -319,6 +367,7 @@ sealed class Sensor : IDisposable
             }
             if (!test)
             {
+                if (relative) { overlay?.Hide(); return; }
                 overlay ??= new HandOverlay(); overlay.Area=area;
                 overlay.Feedback=gesture==MotionType.Fingers ? "双指导航" : "收手后可再次横挥";
                 overlay.Paint(hands,pos,false,options.HandDisplay,poses);
@@ -340,19 +389,33 @@ sealed class Sensor : IDisposable
         else
         {
             air.Zoom(0);
-            var transition = grip.CameraUpdate(pos, Gap(h), last, palm,Math.Max(1,width/1250),area,new Rect(0,0,width-1,height-1));
-            bool edge = grip.LimitEdges(pos,width-1,height-1,Gap(h)>=grip.Open && transition==Pinch.Transition.None);
-            if (!edge && !grip.Locked && options.Snap && !test && !grip.Held && Gap(h)>=grip.Open && transition==Pinch.Transition.None)
+            var dpi = VisualTreeHelper.GetDpi(overlay ?? (Visual)scene);
+            Trackpad? pad=null;
+            if (relative)
+            {
+                if (mouse.Current() is not Point pixel || pixel.X<0 || pixel.Y<0 ||
+                    pixel.X>=width*dpi.DpiScaleX || pixel.Y>=height*dpi.DpiScaleY)
+                {
+                    Cancel(); return;
+                }
+                var current=new Point(Math.Min(width-1,pixel.X/dpi.DpiScaleX),Math.Min(height-1,pixel.Y/dpi.DpiScaleY));
+                // A physical mouse move establishes a new origin too.
+                if (grip.Armed && !grip.Held && (current-grip.Cursor).Length>2) ResetGrip();
+                pad=Pad(current);
+            }
+            bool attaching=relative && !grip.Armed;
+            var transition = grip.CameraUpdate(relative?h[8]:pointerPos, Gap(h), last, palm,Math.Max(1,width/1250),area,new Rect(0,0,width-1,height-1),pad);
+            bool edge = !relative && grip.LimitEdges(pos,width-1,height-1,Gap(h)>=grip.Open && transition==Pinch.Transition.None);
+            if (!relative && !edge && !grip.Locked && options.Snap && !test && !grip.Held && Gap(h)>=grip.Open && transition==Pinch.Transition.None)
                 grip.Snap(scene.Assist(grip.Cursor,out feedback));
             var cursor = new Point(Math.Clamp(grip.Cursor.X, 0, width - 1), Math.Clamp(grip.Cursor.Y, 0, height - 1));
-            var dpi = VisualTreeHelper.GetDpi(overlay ?? (Visual)scene);
             Point Pixel(Point p) => new(p.X>=width-1 ? width*dpi.DpiScaleX-1 : p.X*dpi.DpiScaleX,
                                          p.Y>=height-1 ? height*dpi.DpiScaleY-1 : p.Y*dpi.DpiScaleY);
             Point Local(Point p) => new(p.X - scene.Left, p.Y - scene.Top);
             pos = cursor;
-            if ((!test || mouse.Simulated) && grip.Armed && !grip.Held && transition == Pinch.Transition.None)
+            if (!attaching && (!test || mouse.Simulated) && grip.Armed && !grip.Held && transition == Pinch.Transition.None)
             {
-                var real=mouse.Follow(Pixel(cursor),last);
+                var real=mouse.Follow(Pixel(cursor),last,relative);
                 pos=new Point(Math.Min(width-1,real.X/dpi.DpiScaleX),Math.Min(height-1,real.Y/dpi.DpiScaleY));
                 if (pos!=cursor) grip.Snap(pos);
             }
@@ -382,7 +445,7 @@ sealed class Sensor : IDisposable
         if (!test && !Suspended)
         {
             overlay ??= new HandOverlay(); overlay.Area=area; overlay.Feedback=feedback; overlay.Progress=scene.IsVisible ? 0 : grip.HoldProgress(last);
-            overlay.Paint(hands, pos, grip.Held || air.Zooming, scene.Options.HandDisplay, poses, !scene.IsVisible);
+            overlay.Paint(hands, pos, grip.Held || air.Zooming, scene.Options.HandDisplay, poses, !scene.IsVisible,grip.ShowThumb);
         }
     }
     CameraArea CurrentArea => new(scene.Options.EdgeMargin, Math.Clamp(reach.Range*100/scene.Options.MouseSpeed,.42,.96));
@@ -391,7 +454,7 @@ sealed class Sensor : IDisposable
         scene.ClearMagnet();
         if (grip.Reset() == Pinch.Transition.Cancel) { mouse.End(true); scene.HandEnd(true); }
     }
-    void Cancel() { wave.Reset(); motion.Reset(); ResetGrip(); mouse.End(true); scene.HandEnd(true); Lesson?.Lost(); air.Reset(); overlay?.Hide(); }
+    void Cancel() { grabScroll.Reset(); wave.Reset(); motion.Reset(); ResetGrip(); mouse.End(true); scene.HandEnd(true); Lesson?.Lost(); air.Reset(); overlay?.Hide(); }
     internal void ResetTracking() => Cancel();
     internal void EndLesson(bool continueControl)
     {
@@ -413,20 +476,28 @@ sealed class Sensor : IDisposable
         if (Lesson != board || Running) throw new InvalidOperationException("Practice must be isolated");
         Cancel();
         long start = Environment.TickCount64;
-        void Send(Point target, double gap, int ms, double bend = 0)
+        void Send(Point target, double gap, int ms, double bend = 0,bool folded=false)
         {
             var h = new Point[21];
             var raw = CurrentArea.Sample(new Point(target.X * 2 / board.Width - 1,target.Y / board.Height));
+            if (scene.Options.RelativeMouse)
+                raw=new Point(.4+(target.X-board.Target.X)/(board.Width*.9*scene.Options.MouseSpeed/100),.4);
             var x=raw.X; var y=raw.Y;
             h[8] = new Point(x, y+bend);
             h[4] = new Point(x-gap*.16/aspect, y+bend);
             h[0] = new Point(x, y+.28); h[9] = new Point(x, y+.12);
             h[5] = new Point(x-.06/aspect, y+.12); h[17] = new Point(x+.06/aspect,y+.12);
             h[6] = new Point(x,y+.095);
+            if (folded)
+            {
+                for (int i=12;i<=20;i+=4) { h[i]=new(x,y+.18); h[i-2]=new(x,y+.07); }
+                if (AirGestures.Pose(h,aspect)!=PalmPose.Fist) throw new Exception("Expected tucked-finger sample");
+            }
             last = start + ms;
             Frame([h], false, null, aspect);
         }
         var p = board.Target;
+        if (board.Stage!=3) board.VirtualCursor=p;
         Send(p, .8, 0);
         if (board.Stage == 0) Send(p, .8, 600);
         else
@@ -437,7 +508,8 @@ sealed class Sensor : IDisposable
             if (board.Passed || grip.Held) throw new Exception("Lost hand caused a click");
             Send(p, .18, 400);
             Send(p, .44, 610,.058);
-            if (!grip.Held || grip.Dragging) throw new Exception("Finger bend caused a drag");
+            if (!grip.Held || grip.Dragging!=(board.Stage==3) || (grip.Cursor-grip.Anchor).Length>.01)
+                throw new Exception("Finger bend shifted the practice target");
             if (board.Stage < 3)
             {
                 Send(p,.7,720);
@@ -448,7 +520,16 @@ sealed class Sensor : IDisposable
                 }
             }
             else if (board.Stage==4) { Send(p,.18,1700); Send(p,.8,1800); }
-            else { Send(board.Goal,.28,900); Send(board.Goal,.7,1100); }
+            else
+            {
+                // A learner can pause to read the instruction before moving.
+                Send(p,.19,1800);
+                var middle=p+(board.Goal-p)*.5;
+                Send(middle,.22,1950,.115,true);
+                if (!grip.Dragging) throw new Exception("Paused pinch could not start the tutorial drag");
+                Send(board.Goal,.22,2130);
+                Send(board.Goal,.8,2260);
+            }
         }
         if (!board.Passed) throw new Exception($"Camera gesture failed on step {board.Stage+1} at {aspect}");
         Cancel();
@@ -462,13 +543,24 @@ sealed class Sensor : IDisposable
     public async Task Smoke()
     {
         Motion.Verify();
+        PointerMotion.Verify();
+        RelativeMotion.Verify();
         test = true;
         var flags = new System.Collections.Generic.List<uint>();
         var positions = new System.Collections.Generic.List<Point>();
-        mouse=new DesktopInput((location,buttons)=>{ positions.Add(location); flags.AddRange(buttons); });
-        var guide = new Practice(this,true);
-        guide.Show();
+        var scrolls = new System.Collections.Generic.List<int>();
+        mouse=new DesktopInput((location,buttons)=>{ positions.Add(location); flags.AddRange(buttons); },scrolls.Add);
+        if (Program.OnLaunch(null,[])!=null || Program.OnLaunch(scene.Options,["--settings"])!=null ||
+            Program.OnLaunch(scene.Options,["--lab"])!=LaunchMode.Lab ||
+            Program.OnLaunch(scene.Options with { Launch=LaunchMode.Tray },[])!=LaunchMode.Tray ||
+            Program.OnLaunch(scene.Options,[])!=LaunchMode.Control) throw new Exception("Startup mode");
         await Start(true);
+        if (!Running || Lesson!=null || lab?.IsVisible!=false) throw new Exception("Background startup");
+        Stop();
+        if (Running || lab!=null) throw new Exception("Stop after startup");
+        testFrames=0;
+        var guide = new Practice(this,true,autoCamera:true);
+        guide.Show();
         for (int i = 0; i < 150 && testFrames < 4; i++) await Task.Delay(80);
         if (testFrames < 4)
         {
@@ -476,6 +568,7 @@ sealed class Sensor : IDisposable
             throw new Exception("Camera simulation did not start: " + state);
         }
         var target = guide.VerifyCompletionTarget();
+        Lesson!.VirtualCursor=target;
         var h = new Point[21];
         h[8] = CurrentArea.Sample(new Point(target.X / (SystemParameters.PrimaryScreenWidth-1),target.Y / (SystemParameters.PrimaryScreenHeight-1)));
         h[9] = new Point(.5,.5); h[0] = new Point(.5,.7);
@@ -509,8 +602,15 @@ sealed class Sensor : IDisposable
         if (idle || grip.Armed || scene.IsVisible) throw new Exception("Wake leaked input");
         if (positions.Count!=0) throw new Exception("Practice or pause sent mouse input");
         h[8]=new(.35,.45); Send(.18);
+        if (positions.Count!=0 || grip.Cursor!=new Point(0,0)) throw new Exception("First frame warped pointer");
         h[8]=new(.55,.45); Send(.18);
-        if (positions.Count!=2 || positions[1].X<=positions[0].X) throw new Exception("Pointer did not follow");
+        if (positions.Count!=1 || positions[0].X<=0) throw new Exception("Pointer did not follow");
+        var savedPosition=positions[0];
+        Frame([fist],false,null,1);
+        h[8]=new(.18,.27); Send(.18);
+        Frame([],false,null,1);
+        h[8]=new(.73,.62); Send(.18);
+        if (positions.Count!=1 || mouse.Current()!=savedPosition) throw new Exception("Re-entry moved cursor");
         Send(.03); Send(.18);
         if (!flags.SequenceEqual(new uint[]{2,4})) throw new Exception("First click was delayed");
         Send(.03); Send(.18);
@@ -519,6 +619,37 @@ sealed class Sensor : IDisposable
         Send(.03); last+=220; h[9]=new(.83,.5); Send(.03);
         Frame([],false,null,1);
         if (!flags.SequenceEqual(new uint[]{2,4,2,4,8,16,2,4})) throw new Exception("Drag release failed");
+        var initialPositions=positions.Count;
+        var open=(Point[])fist.Clone();
+        open[4]=new(.25,.43);
+        for(int i=8;i<=20;i+=4) open[i]=new(.38+(i-8)*.02,.28);
+        void Stroke(Point[] hand,double dy=0,double dx=0,int elapsed=60)
+        {
+            last+=elapsed;
+            Frame([hand.Select(p=>p+new Vector(dx,dy)).ToArray()],false,null,1);
+        }
+        void Spread() { Stroke(open); Stroke(open); Stroke(open); }
+        Stroke(fist); Stroke(fist,-.08);
+        if (grabScroll.Active) throw new Exception("Clutch entered grab mode");
+        Spread();
+        if (!grabScroll.Active || grabScroll.Gripped || grip.Armed) throw new Exception("Open hand did not freeze pointer");
+        Stroke(fist);
+        if (!grabScroll.Gripped) throw new Exception("Grab never closed");
+        Stroke(fist,.005); Stroke(fist,0,.05);
+        if (scrolls.Count!=0) throw new Exception("Unintentional grab scroll");
+        Stroke(fist,-.065); Stroke(fist,-.065); Stroke(fist,.025);
+        if (scrolls.Count!=2 || scrolls[0]>=0 || scrolls[1]<=0) throw new Exception("Grab direction or drift");
+        Stroke(open,-.03);
+        if (grabScroll.Gripped) throw new Exception("Open palm did not release grab");
+        Spread(); Stroke(fist); Stroke(fist,.06);
+        Frame([],false,null,1); Stroke(fist); Stroke(fist,.1);
+        if (grabScroll.Active) throw new Exception("Grab survived tracking loss");
+        Spread(); Stroke(fist); Stroke(fist,-.06,elapsed:350);
+        if (scrolls.Count!=3 || scrolls[2]<=0 || positions.Count!=initialPositions || flags.Count!=8)
+            throw new Exception("Grab release, tracking loss or pointer lock");
+        scene.Options=scene.Options with { GrabScroll=false };
+        Spread(); Stroke(fist); Stroke(fist,-.07);
+        if (scrolls.Count!=3 || positions.Count!=initialPositions) throw new Exception("Disabled grab scroll");
         Stop();
     }
 }
