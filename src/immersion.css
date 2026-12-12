@@ -1,0 +1,331 @@
+/* Controls return on approach. In the native host transparent pixels show Windows. */
+body {
+  background:
+    radial-gradient(ellipse at 28% 8%, #243452, transparent 63%),
+    radial-gradient(ellipse at 80% 85%, #28203e, transparent 65%), #060e1d;
+}
+#stars {
+  opacity: 0.46;
+}
+header,
+.crumb,
+.tools,
+footer,
+aside,
+.galaxy span {
+  transition:
+    opacity 0.55s,
+    filter 0.55s;
+}
+header {
+  background: transparent;
+  border: none;
+}
+.brand {
+  font-size: 20px;
+  font-weight: 500;
+}
+.brand svg {
+  color: #eefaff;
+  width: 32px;
+}
+.search,
+nav,
+#sheet,
+aside,
+#toast,
+.galaxy span {
+  background: linear-gradient(125deg, #ffffff21, #9aaac116), #1e2a414f;
+  border: 1px solid #ffffff40;
+  box-shadow:
+    inset 0 1px 1px #fff3,
+    0 10px 40px #05091938;
+  backdrop-filter: blur(25px) saturate(1.45);
+}
+nav {
+  border-radius: 48px;
+  padding: 7px 12px;
+}
+nav button {
+  border-radius: 32px;
+  font-size: 12px;
+}
+nav .active {
+  background: #ffffff2b;
+  color: white;
+  box-shadow: inset 0 1px 1px #fff3;
+}
+#hand {
+  color: #edfaff;
+}
+input::placeholder,
+.search,
+.hint,
+small,
+nav button,
+.tools {
+  color: #c6d4e5;
+}
+.galaxy span {
+  top: 96%;
+  font-size: 14px;
+  z-index: 30;
+  backdrop-filter: blur(18px);
+  padding: 6px 14px;
+  pointer-events: auto;
+}
+.galaxy span svg {
+  width: 16px;
+}
+.tile {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 7px 18px #0007,
+    inset 0 1px 1px #fffa,
+    0 0 22px color-mix(in srgb, var(--ink) 32%, transparent);
+  border-radius: 13px;
+  pointer-events: none;
+  will-change: transform;
+  font: bold 26px "Segoe UI";
+  color: white;
+  background: linear-gradient(
+    145deg,
+    hsl(var(--hue) 90% 74%),
+    hsl(var(--hue) 68% 43%)
+  );
+}
+.tile.images {
+  width: 66px;
+  height: 48px;
+  border-radius: 7px;
+  border: 2px solid #faffffdf;
+  overflow: hidden;
+}
+.tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+}
+.tile.docs {
+  width: 38px;
+  border-radius: 5px;
+  background: linear-gradient(#fff, #cbdff4);
+  font-size: 11px;
+  color: #2864a2;
+  padding-top: 19px;
+}
+.tile.docs:before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  width: 22px;
+  height: 10px;
+  background: repeating-linear-gradient(#7c9bbf 0 2px, transparent 2px 5px);
+}
+.tile.videos {
+  background: linear-gradient(145deg, #fc92ac, #a42971);
+}
+.tile.audio {
+  background: linear-gradient(145deg, #78dfd8, #077d7c);
+}
+.tile.other {
+  border-radius: 6px;
+  background: linear-gradient(145deg, #8ddbff, #3376dc);
+  height: 36px;
+}
+.tile svg {
+  color: white;
+  width: 25px;
+  height: 25px;
+}
+.galaxy.empty {
+  opacity: 0.48;
+}
+body.quiet header,
+body.quiet .crumb,
+body.quiet .tools,
+body.quiet footer,
+body.quiet aside {
+  opacity: 0;
+  pointer-events: none;
+}
+body.quiet .galaxy span {
+  opacity: 0.75;
+  background: #08112440;
+  box-shadow: none;
+  border-color: transparent;
+}
+body.quiet .galaxy:is(:hover, .aim) span {
+  opacity: 1;
+}
+body.quiet .galaxy.empty {
+  opacity: 0.12;
+}
+body.quiet:after {
+  content: "";
+  width: 74px;
+  height: 5px;
+  border-radius: 10px;
+  background: #ffffff87;
+  box-shadow: 0 0 8px #0004;
+  position: fixed;
+  bottom: 16px;
+  left: calc(50% - 37px);
+  pointer-events: none;
+}
+body.layer {
+  background: transparent;
+}
+.layer #stars,
+.layer .brand,
+.layer .hint,
+.layer #full,
+.layer time {
+  display: none;
+}
+.layer header {
+  justify-content: flex-end;
+}
+.layer footer {
+  justify-content: center;
+}
+.layer:before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse, #0b172548, #0e172a65);
+  transition: opacity 0.6s;
+}
+.layer.quiet:before {
+  opacity: 0.3;
+}
+.layer header,
+.layer footer,
+.layer .crumb,
+.layer .tools,
+.layer .galaxy {
+  text-shadow: 0 1px 5px #000;
+}
+.layer .search,
+.layer nav,
+.layer .galaxy span {
+  background-color: #16233687;
+}
+#sheet {
+  background-color: #071325b9;
+}
+#sheet:has(.ring),
+#sheet:has(.stage) {
+  background: transparent;
+  backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+#sheet:has(.ring, .stage) .heading {
+  width: fit-content;
+  max-width: 95%;
+  margin: auto;
+  border: 1px solid #fff3;
+  border-radius: 36px;
+  padding: 4px 12px;
+  background: #172338aa;
+  backdrop-filter: blur(24px);
+}
+#sheet:has(.ring, .stage) #content {
+  padding: 8px;
+  overflow: hidden;
+}
+.ring {
+  background: none;
+}
+.ring:before {
+  border: 0;
+  box-shadow: none;
+}
+.ring .card,
+.ring .front,
+.ring button:hover {
+  border-radius: 26px;
+  background: linear-gradient(145deg, #e6efff44, #0d193f88);
+  box-shadow:
+    inset 0 1px 1px #fff5,
+    0 15px 40px #0004;
+  backdrop-filter: blur(30px);
+}
+.ring .front {
+  border-color: #ffffffae;
+}
+.bar {
+  width: fit-content;
+  margin: auto;
+  padding: 5px 10px;
+  background: #14213abf;
+  backdrop-filter: blur(24px);
+  border: 1px solid #fff3;
+  border-radius: 30px;
+}
+.bar button {
+  border-radius: 32px;
+}
+.stage {
+  border-radius: 22px;
+}
+body:has(.ring, .stage) #space {
+  opacity: 0.08;
+  filter: blur(8px);
+}
+body:has(.ring, .stage).layer:before {
+  background: #081323a8;
+}
+body:has(.ring, .stage) .crumb,
+body:has(.ring, .stage) .tools {
+  display: none;
+}
+@media (max-width: 680px) {
+  .brand {
+    font-size: 0;
+  }
+  .galaxy span {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+  .layer .status span {
+    display: none;
+  }
+  nav {
+    padding: 5px;
+  }
+  .layer .search {
+    left: 37%;
+  }
+}
+body {
+  min-height: 100vh;
+}
+.layer.quiet .galaxy span {
+  background: #0b152690;
+}
+.layer .galaxy.empty {
+  opacity: 0.4;
+}
+.layer.quiet .galaxy.empty {
+  opacity: 0;
+}
+.layer #space {
+  inset: 95px 0 100px;
+}
+body:not(.layer) .hint {
+  opacity: 0.76;
+}
+body.layer #sheet {
+  max-width: 1080px;
+}

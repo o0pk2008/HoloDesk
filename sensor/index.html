@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>HoloDesk · 手势实验室</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <img id="logo" alt="" />HoloDesk <span>手势实验室</span>
+        </div>
+        <div class="switch">
+          <button id="test" class="active">测试模式</button
+          ><button id="control">开始控制本机</button>
+        </div>
+      </header>
+      <div id="notice" role="status" hidden></div>
+      <div class="panel" id="pair">
+        食指移动系统鼠标。短捏为左键，原地长捏至金环填满后松开为右键，捏住移动可拖拽。按
+        Ctrl + Alt + G 停止手势。实验室不使用麦克风，不保存或上传画面。主动录入的手势特征保存在本机。
+      </div>
+      <div class="layout">
+        <section>
+          <div class="flex">
+            <h1>手部追踪</h1>
+            <button id="start" class="accent">开启摄像头</button>
+          </div>
+          <aside>
+            <video muted playsinline></video
+            ><canvas width="960" height="720"></canvas>
+            <div id="tracking-area" aria-hidden="true"><i id="edge-point" hidden></i></div>
+            <div class="top">
+              <span id="source">模拟手 · 非摄像头画面</span
+              ><span id="fps"></span>
+            </div>
+            <div class="bottom">
+              <span id="count"></span><span id="nodes"></span>
+            </div>
+          </aside>
+          <div class="flex" id="edge-help">
+            <small>食指到青框边缘，鼠标就到屏幕边缘</small>
+            <strong id="edge-position">操作区</strong>
+          </div>
+          <div class="flex" id="simulation">
+            <label for="demo">模拟姿势</label
+            ><select id="demo">
+              <option value="open">张开手掌</option>
+              <option value="victory">V 手势</option>
+              <option value="fist">握拳</option>
+              <option value="point">单指指向</option>
+              <option value="twoOpen" selected>双手张开</option>
+              <option value="twoFists">双手握拳</option>
+              <option value="twoMixed">一掌一拳</option>
+              <option value="none">移开双手</option></select
+            ><small>模拟配置独立保存</small>
+          </div>
+          <div id="readout" class="panel">
+            <div class="flex">
+              <div>
+                <small>当前识别</small>
+                <h2 id="recognized">等待识别</h2>
+              </div>
+              <div class="right">
+                <small id="measure">保持进度</small>
+                <h2 id="score">—</h2>
+              </div>
+            </div>
+            <progress id="progress" max="1" value="0"></progress>
+            <div class="flex">
+              <span id="state">请举起手</span><span id="motion"></span>
+            </div>
+          </div>
+          <label class="check"
+            ><input id="bones" type="checkbox" checked />显示骨骼和关节</label
+          ><label class="check"
+            ><input id="image" type="checkbox" checked />显示摄像头画面</label
+          >
+        </section>
+        <section class="panel side">
+          <nav>
+            <button data-tab="verify" class="active">识别测试</button
+            ><button data-tab="learn">录入手势</button
+            ><button data-tab="bindings">动作映射</button>
+          </nav>
+          <article id="verify">
+            <div class="badge" id="safe">仅本机测试 · 不发送控制指令</div>
+            <h2>测试一个手势</h2>
+            <p>
+              选择目标，开始后在 5
+              秒内摆出手势并保持。每轮只统计第一次识别结果。
+            </p>
+            <label>目标手势<select id="goal"></select></label>
+            <button id="attempt" class="wide accent">开始一轮测试</button>
+            <div id="result" aria-live="polite"></div>
+            <div class="stat">
+              <div><strong id="rate">—</strong>命中率</div>
+              <div><strong id="hits">0 / 0</strong>命中 / 总轮数</div>
+              <div><strong id="delay">—</strong>平均用时</div>
+            </div>
+            <div class="flex">
+              <h3>最近测试</h3>
+              <button class="link" id="reset">清空</button>
+            </div>
+            <div id="history"></div>
+            <p id="disclaimer"></p>
+          </article>
+          <article id="learn" hidden>
+            <h2>录入静态手势</h2>
+            <p>
+              尽量让手腕和指尖完整入镜。双手录入时保持左右顺序。避免与捏合、握拳等常用动作过于相似。
+            </p>
+            <label
+              >手势名称<input maxlength="20" id="name" placeholder="例如  比心"
+            /></label>
+            <div class="fields">
+              <label
+                >手的数量<select id="quantity">
+                  <option value="1">单手</option>
+                  <option value="2">双手</option>
+                </select></label
+              >
+              <label>绑定操作<select id="action"></select></label>
+            </div>
+            <button class="wide accent" id="record">开始录入</button>
+            <p id="instruction">
+              开始后保持同一姿势约 1 秒，至少采集 12 帧。准备时间最多 15 秒。
+            </p>
+            <progress id="sampling" max="1" value="0"></progress>
+            <p>
+              仅在此设备当前浏览器保存手部特征和设置，不保存照片或视频。录入后可在「识别测试」中验证。
+            </p>
+          </article>
+          <article id="bindings" hidden>
+            <h2>手势与操作</h2>
+            <p>
+              自定义模板优先匹配。选择「不执行」可以保留识别结果并停用操作。
+            </p>
+            <div id="mapping"></div>
+            <label
+              >触发保持时间 <output id="ms"></output
+              ><input type="range" id="hold" min="400" max="1800" step="50"
+            /></label>
+            <label
+              >自定义相似度门槛 <output id="pct"></output
+              ><input type="range" id="threshold" min="65" max="95" step="1"
+            /></label>
+            <p>
+              静态动作默认关闭。鼠标模式下，双指并拢上下移动可滚动。
+            </p>
+            <button id="defaults">恢复默认映射</button>
+          </article>
+          <article id="live" hidden>
+            <div class="badge">正在控制本机</div>
+            <h2>已连接 Windows</h2>
+            <p>
+              手势实验室会自动收起。按 Ctrl + Alt + G
+              停止，或从托盘重新打开实验室。
+            </p>
+            <div id="summary"></div>
+            <button id="disconnect" class="wide">返回测试</button>
+          </article>
+        </section>
+      </div>
+      <footer>HoloDesk　 /　摄像头画面与手势模板仅在当前设备处理</footer>
+    </main>
+    <script type="module" src="/controller.js"></script>
+  </body>
+</html>

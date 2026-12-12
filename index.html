@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>HoloDesk · 空间桌面</title>
+  </head>
+  <body>
+    <canvas id="stars"></canvas>
+    <header>
+      <div class="brand">
+        <svg
+          viewBox="0 0 48 48"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+        >
+          <path d="M24 3 42 13v21L24 45 6 35V14Z" opacity=".55" />
+          <path d="M15 14v20m18-20v20M15 29l18-10" />
+          <ellipse
+            cx="24"
+            cy="24"
+            rx="25"
+            ry="7"
+            transform="rotate(-28 24 24)"
+          /></svg
+        >HoloDesk
+      </div>
+      <label class="search"
+        ><i data-lucide="search"></i
+        ><input id="query" placeholder="搜索桌面文件…" autocomplete="off" /><kbd
+          >/</kbd
+        ><button id="voice" title="语音搜索"><i data-lucide="mic"></i></button
+      ></label>
+      <div class="status">
+        <span id="online">演示空间</span><time></time
+        ><button id="full" title="全屏"><i data-lucide="maximize"></i></button
+        ><button id="settings" title="连接设置">
+          <i data-lucide="settings"></i>
+        </button>
+      </div>
+    </header>
+    <main id="space"><canvas id="galaxies"></canvas></main>
+    <div class="crumb">
+      <button id="switch">
+        <i data-lucide="monitor"></i><strong>演示桌面</strong
+        ><i data-lucide="chevron-down"></i></button
+      ><small id="total"></small>
+    </div>
+    <div class="tools">
+      <button id="refresh" title="刷新"><i data-lucide="refresh-cw"></i></button
+      ><button id="help" title="操作指南">
+        <i data-lucide="circle-help"></i>
+      </button>
+    </div>
+    <section id="sheet" hidden>
+      <div class="heading">
+        <button id="back" title="返回"><i data-lucide="arrow-left"></i></button>
+        <h2></h2>
+        <small></small
+        ><button id="exit" title="收起"><i data-lucide="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </section>
+    <footer>
+      <div class="hint">
+        <i data-lucide="mouse"></i>拖动旋转 <em></em> 滚轮缩放
+      </div>
+      <nav>
+        <button id="home" class="active">
+          <i data-lucide="orbit"></i>星云
+        </button>
+        <button id="list"><i data-lucide="layout-grid"></i>文件</button>
+        <button id="windows"><i data-lucide="panels-top-left"></i>窗口</button>
+        <hr />
+        <button id="hand"><i data-lucide="hand"></i>开启手势</button>
+        <hr />
+        <button id="bell"><i data-lucide="bell"></i>通知</button>
+      </nav>
+      <div class="hint" id="cameraState">
+        <i data-lucide="video-off"></i>摄像头未开启
+      </div>
+    </footer>
+    <aside hidden>
+      <video muted playsinline></video><canvas></canvas><small></small>
+    </aside>
+    <div id="cursor" hidden></div>
+    <div id="toast" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

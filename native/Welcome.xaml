@@ -1,0 +1,143 @@
+<Window x:Class="HoloDesk.Welcome" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="HoloDesk · 使用指南与设置"
+ Width="792" Height="554" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="NoResize"
+ AllowsTransparency="True" Background="Transparent" Foreground="#F2F7FF" FontFamily="Microsoft YaHei UI" FontSize="14"
+ Icon="HoloDesk.ico" PreviewKeyDown="Keys">
+ <Window.Resources>
+  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style x:Key="hint" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Foreground" Value="#A5B4CC"/><Setter Property="FontSize" Value="13"/><Setter Property="LineHeight" Value="22"/></Style>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="#DDE9FF"/><Setter Property="Background" Value="#202E48"/><Setter Property="Padding" Value="17,10"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="11" x:Name="Base"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Base" Property="Opacity" Value="0.8"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="Base" Property="Opacity" Value="0.6"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Foreground" Value="#EDF4FF"/><Setter Property="Margin" Value="0,0,0,13"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <DockPanel Background="Transparent">
+     <Border DockPanel.Dock="Right" Name="Track" Width="40" Height="22" CornerRadius="11" Background="#364762" Padding="3">
+      <Ellipse Name="Dot" Width="16" Height="16" HorizontalAlignment="Left" Fill="#D4E4FA"/>
+     </Border>
+     <ContentPresenter VerticalAlignment="Center"/>
+    </DockPanel>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="#82E2FC"/><Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Dot" Property="Fill" Value="#102230"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#82E2FC"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="line" TargetType="Border"><Setter Property="BorderBrush" Value="#27344D"/><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="0,13"/></Style>
+ </Window.Resources>
+ <Viewbox StretchDirection="DownOnly">
+ <Border Width="784" Height="546" CornerRadius="24" BorderThickness="1" BorderBrush="#425777" Background="#101827">
+ <Grid>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="244"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border CornerRadius="23,0,0,23">
+   <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0.5,1"><GradientStop Color="#133D5A"/><GradientStop Offset=".47" Color="#23315F"/><GradientStop Offset="1" Color="#161D36"/></LinearGradientBrush></Border.Background>
+   <Grid ClipToBounds="True" MouseLeftButtonDown="MoveWindow">
+    <Canvas IsHitTestVisible="False" ClipToBounds="True">
+     <Ellipse Width="290" Height="290" Canvas.Top="8" Canvas.Left="-23"><Ellipse.Fill><RadialGradientBrush><GradientStop Color="#6555C8FF"/><GradientStop Offset="1" Color="#005C65FA"/></RadialGradientBrush></Ellipse.Fill></Ellipse>
+     <Ellipse Width="350" Height="150" Canvas.Top="86" Canvas.Left="-53" Stroke="#4469E4FF" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="-25"/></Ellipse.RenderTransform></Ellipse>
+     <Ellipse Width="380" Height="190" Canvas.Top="67" Canvas.Left="-68" Stroke="#308A9BFC" RenderTransformOrigin=".5,.5"><Ellipse.RenderTransform><RotateTransform Angle="-25"/></Ellipse.RenderTransform></Ellipse>
+     <Ellipse Canvas.Left="39" Canvas.Top="118" Width="5" Height="5" Fill="#9DEFFF"/>
+     <Ellipse Canvas.Left="210" Canvas.Top="202" Width="4" Height="4" Fill="#DBC7FF"/>
+    </Canvas>
+    <TextBlock Text="HoloDesk" FontSize="21" FontFamily="Segoe UI Semibold" VerticalAlignment="Top" Margin="27,23,0,0"/>
+    <Image Source="HoloDesk.png" Width="146" Height="146" VerticalAlignment="Top" Margin="0,87,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+    <StackPanel Margin="20,264,20,0">
+     <Button x:Name="Guide" Click="Step" Tag="0" Margin="0,4" Content="01     认识手势鼠标"/>
+     <Button x:Name="Check" Click="Step" Tag="1" Margin="0,4" Content="02     检查系统环境"/>
+     <Button x:Name="Prefs" Click="Step" Tag="2" Margin="0,4" Content="03     设置操作习惯"/>
+     <Button x:Name="HandsTab" Click="Step" Tag="3" Margin="0,4" Content="04     手势与语音"/>
+    </StackPanel>
+    <TextBlock Text="WINDOWS    /    v0.10" FontSize="11" FontFamily="Segoe UI" VerticalAlignment="Bottom" Foreground="#8FA4C9" Margin="30,0,0,22"/>
+   </Grid>
+  </Border>
+  <Grid Grid.Column="1" Margin="35,0,35,0">
+   <Grid.RowDefinitions><RowDefinition Height="82"/><RowDefinition Height="*"/><RowDefinition Height="80"/></Grid.RowDefinitions>
+   <TextBlock x:Name="Heading" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="0,0,0,9" MouseLeftButtonDown="MoveWindow"/>
+   <Button Click="Dismiss" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,17,-17,0" Background="Transparent" Padding="10,4" FontSize="22" ToolTip="关闭，不保存更改" Content="×"/>
+   <StackPanel Grid.Row="1" x:Name="Intro">
+    <TextBlock Style="{StaticResource hint}" Text="从托盘开启手势鼠标。青点是食指，金点是拇指。食指移动指针，握拳停住。" Margin="0,2,0,16"/>
+    <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + 空格"/><TextBlock Text="桌面文件搜索"/></DockPanel></Border>
+    <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + W"/><TextBlock Text="展开当前窗口"/></DockPanel></Border>
+    <Border Style="{StaticResource line}"><DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="Ctrl + Alt + P   /   G"/><TextBlock Text="暂停或恢复  /  停止"/></DockPanel></Border>
+    <TextBlock Text="连接摄像头之后" FontWeight="SemiBold" Margin="0,23,0,7"/>
+    <TextBlock Style="{StaticResource hint}" Text="拇指和食指短捏一次是左键，连续两次是双击。原地捏住，等金环填满后松开是右键。捏住移动可拖拽，松开放下。"/>
+    <TextBlock Style="{StaticResource hint}" Margin="0,15,0,0" Text="食指和中指并拢，上下移动滚动页面。暂停时摄像头仍开启，按 Ctrl + Alt + G 可停止采集。"/>
+   </StackPanel>
+   <StackPanel Grid.Row="1" x:Name="SystemPage">
+    <TextBlock Style="{StaticResource hint}" Text="仅查询设备信息，不会启动摄像头或采集画面。"/>
+    <Border Style="{StaticResource line}"><TextBlock x:Name="OS"/></Border>
+    <Border Style="{StaticResource line}"><TextBlock x:Name="Runtime"/></Border>
+    <Border Style="{StaticResource line}"><TextBlock x:Name="Camera"/></Border>
+    <Border Style="{StaticResource line}"><TextBlock x:Name="Service"/></Border>
+    <Border Style="{StaticResource line}"><TextBlock x:Name="Shortcut"/></Border>
+    <TextBlock x:Name="Advice" Style="{StaticResource hint}" Margin="0,13,0,0"/>
+    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+     <Button Content="重新检测" Click="Refresh" Padding="14,7"/>
+     <Button Content="摄像头隐私设置" Click="Privacy" Padding="14,7" Margin="10,0,0,0"/>
+    </StackPanel>
+   </StackPanel>
+   <StackPanel Grid.Row="1" x:Name="Options">
+    <TextBlock Style="{StaticResource hint}" Text="距离按手掌大小计算。捏合值越小，两指要靠得越近。" Margin="0,0,0,9"/>
+    <UniformGrid Columns="2" Margin="0,0,0,9">
+     <StackPanel Margin="0,0,12,0">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=PinchLimit,Path=Value,StringFormat={}{0:0}%}"/><TextBlock Text="捏合距离"/></DockPanel>
+      <Slider x:Name="PinchLimit" Minimum="15" Maximum="40" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
+     </StackPanel>
+     <StackPanel Margin="12,0,0,0">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=ReleaseLimit,Path=Value,StringFormat={}{0:0}%}"/><TextBlock Text="松开距离"/></DockPanel>
+      <Slider x:Name="ReleaseLimit" Minimum="45" Maximum="75" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
+     </StackPanel>
+    </UniformGrid>
+    <UniformGrid Columns="2" Margin="0,0,0,12">
+     <StackPanel Margin="0,0,12,0">
+      <DockPanel><TextBlock x:Name="Value" DockPanel.Dock="Right" Foreground="#89E7FF"/><TextBlock Text="鼠标灵敏度"/></DockPanel>
+      <Slider x:Name="Speed" Margin="0,6,0,0" Minimum="75" Maximum="150" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="SpeedChanged"/>
+     </StackPanel>
+     <StackPanel Margin="12,0,0,0">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=RightDelay,Path=Value,StringFormat={}{0:0} ms}"/><TextBlock Text="右键长捏时长"/></DockPanel>
+      <Slider x:Name="RightDelay" Minimum="450" Maximum="1200" TickFrequency="50" IsSnapToTickEnabled="True" Margin="0,6,0,0"/>
+     </StackPanel>
+    </UniformGrid>
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Right" Foreground="#89E7FF" Text="{Binding ElementName=MarginSlider,Path=Value,StringFormat={}{0:0}%}"/>
+     <TextBlock Text="镜头左右留白" DockPanel.Dock="Left"/>
+     <Slider x:Name="MarginSlider" Minimum="12" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True" Margin="14,0,14,0"/>
+    </DockPanel>
+    <TextBlock Style="{StaticResource hint}" Text="越大越容易够到屏幕边缘。打开手势实验室可查看青色操作框。" Margin="0,5,0,10"/>
+    <CheckBox x:Name="WindowsFirst" Content="双击托盘图标时优先展开窗口"/>
+    <CheckBox x:Name="AutoSensor" Content="启动时打开手势实验室（仅测试）"/>
+    <DockPanel Margin="0,0,0,10"><ComboBox x:Name="DisplayMode" DockPanel.Dock="Right" Foreground="#101827" Width="148" Padding="6"><ComboBoxItem Content="食指和拇指圆点"/><ComboBoxItem Content="右下角小窗"/><ComboBoxItem Content="仅显示指针"/></ComboBox><TextBlock Text="鼠标跟踪提示"/></DockPanel>
+    <TextBlock Style="{StaticResource hint}" Text="画面仅在本机处理，不保存、不上传。按 Ctrl + Alt + G 停止。"/>
+    <Button Content="恢复默认值" Click="Reset" Background="Transparent" Foreground="#8CDFFF" Padding="0,10" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+   </StackPanel>
+   <StackPanel Grid.Row="1" x:Name="HandsPage">
+    <TextBlock Style="{StaticResource hint}" Text="单手自然入镜时自动适应手掌大小与距离。参数仅在本次控制中使用。" Margin="0,0,0,12"/>
+    <CheckBox x:Name="Calibration" Content="自动校准指针移动范围"/>
+    <UniformGrid Columns="2">
+     <CheckBox x:Name="Snap" Content="靠近目标时吸附" Margin="0,0,12,13"/>
+     <CheckBox x:Name="Steady" Content="指针防抖" Margin="12,0,0,13"/>
+    </UniformGrid>
+    <CheckBox x:Name="ScrollHands" Content="食指和中指并拢，上下移动滚动页面"/>
+    <CheckBox x:Name="EscapeHands" Content="五指张开，左右摆手一次发送 Esc"/>
+    <CheckBox x:Name="Wave" Content="横挥切换应用、媒体和浏览器标签"/>
+    <TextBlock Style="{StaticResource hint}" Text="四指靠拢横挥切应用，双指横挥切标签。" Margin="0,0,0,10"/>
+    <CheckBox x:Name="SleepMode" Content="连续 45 秒未检测到手时降低识别频率"/>
+    <TextBlock Style="{StaticResource hint}" Text="低功耗时摄像头仍开启，举手恢复。轻捏文件面板的「语音搜索」可使用本机麦克风搜索，最多 8 秒，不保存或上传音频。"/>
+    <Button Content="恢复默认值" Click="Reset" Background="Transparent" Foreground="#8CDFFF" Padding="0,8" HorizontalAlignment="Left"/>
+   </StackPanel>
+   <Border Grid.Row="2" BorderBrush="#2B364B" BorderThickness="0,1,0,0">
+    <DockPanel VerticalAlignment="Center">
+     <Button x:Name="Next" DockPanel.Dock="Right" Click="Advance" Foreground="#0B2134" Background="#82E2FC" FontWeight="SemiBold" Padding="23,11"/>
+     <Button x:Name="Previous" Click="GoBack" Content="上一步" HorizontalAlignment="Left"/>
+    </DockPanel>
+   </Border>
+  </Grid>
+ </Grid>
+ </Border>
+ </Viewbox>
+</Window>
